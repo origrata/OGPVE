@@ -13,18 +13,19 @@ type Backup struct {
 	VMID       int     `json:"vmid"`
 	VMName     string  `json:"vm_name"`
 	StorageID  int64   `json:"storage_id"`
-	Status     string  `json:"status"` // running|success|error
+	ScheduleID *int64  `json:"schedule_id,omitempty"` // jadwal pemilik (null = manual)
+	Status     string  `json:"status"`                // running|success|error
 	SizeBytes  int64   `json:"size_bytes"`
 	Error      string  `json:"error,omitempty"`
 	CreatedAt  string  `json:"created_at"`
 	FinishedAt *string `json:"finished_at,omitempty"`
 }
 
-const backupColumns = `id, vmid, vm_name, storage_id, status, size_bytes, error_msg, created_at, finished_at`
+const backupColumns = `id, vmid, vm_name, storage_id, schedule_id, status, size_bytes, error_msg, created_at, finished_at`
 
 func scanBackup(row interface{ Scan(dest ...any) error }) (Backup, error) {
 	var b Backup
-	err := row.Scan(&b.ID, &b.VMID, &b.VMName, &b.StorageID, &b.Status, &b.SizeBytes, &b.Error, &b.CreatedAt, &b.FinishedAt)
+	err := row.Scan(&b.ID, &b.VMID, &b.VMName, &b.StorageID, &b.ScheduleID, &b.Status, &b.SizeBytes, &b.Error, &b.CreatedAt, &b.FinishedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Backup{}, ErrNotFound
 	}
@@ -37,9 +38,9 @@ func (s *Store) CreateBackupRow(ctx context.Context, b Backup) (Backup, error) {
 		b.Status = "running"
 	}
 	_, err := s.DB.ExecContext(ctx, `
-		INSERT INTO backups(id, vm_id, vmid, vm_name, storage_id, status)
-		VALUES (?, (SELECT id FROM vms WHERE vmid = ?), ?, ?, ?, ?)`,
-		b.ID, b.VMID, b.VMID, b.VMName, b.StorageID, b.Status)
+		INSERT INTO backups(id, vm_id, vmid, vm_name, storage_id, schedule_id, status)
+		VALUES (?, (SELECT id FROM vms WHERE vmid = ?), ?, ?, ?, ?, ?)`,
+		b.ID, b.VMID, b.VMID, b.VMName, b.StorageID, b.ScheduleID, b.Status)
 	if err != nil {
 		return Backup{}, err
 	}

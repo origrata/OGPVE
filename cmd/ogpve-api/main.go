@@ -41,13 +41,15 @@ func main() {
 		os.Exit(1)
 	}
 
+	srv := api.NewServer(store, *agentURL, logger, webui.Root())
 	server := &http.Server{
 		Addr:              *listen,
-		Handler:           api.NewServer(store, *agentURL, logger, webui.Root()).Handler(),
+		Handler:           srv.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	go srv.RunBackupScheduler(ctx)
 	go func() {
 		<-ctx.Done()
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

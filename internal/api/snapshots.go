@@ -12,7 +12,7 @@ import (
 
 func (s *Server) enqueueVMTask(w http.ResponseWriter, r *http.Request, vmid int, taskType string, params map[string]any) {
 	rawParams, _ := json.Marshal(params)
-	t, aerr := s.enqueueTask(r, taskType, rawParams, "vm:"+strconv.Itoa(vmid))
+	t, aerr := s.enqueueTask(r.Context(), userIDFrom(r), taskType, rawParams, "vm:"+strconv.Itoa(vmid))
 	if aerr != nil {
 		writeError(w, aerr.status, aerr.code, aerr.message)
 		return

@@ -23,7 +23,7 @@ import {
   type DataTableColumns,
 } from 'naive-ui'
 import AppLayout from '../layouts/AppLayout.vue'
-import { api, type Backup, type MetricPoint, type Storage, type VM, type VMDetail, type VMSnapshot } from '../api/client'
+import { api, type Backup, type BackupSchedule, type MetricPoint, type Storage, type VM, type VMDetail, type VMSnapshot } from '../api/client'
 
 const dialog = useDialog()
 const message = useMessage()
@@ -44,6 +44,13 @@ const backups = ref<Backup[]>([])
 const backupStorageId = ref<number | null>(null)
 const restoreFor = ref<string | null>(null)
 const restoreForm = reactive({ name: '', target_storage_id: null as number | null })
+const schedules = ref<BackupSchedule[]>([])
+const scheduleForm = reactive({
+  storage_id: null as number | null,
+  cron: '0 3 * * *',
+  keep: 7,
+  enabled: true,
+})
 const metricPoints = ref<MetricPoint[]>([])
 const metricLatest = ref<MetricPoint | null>(null)
 const metricMode = ref<'cpu' | 'disk' | 'mem'>('cpu')
@@ -119,6 +126,11 @@ async function selectVM(row: VM) {
     snapshots.value = snaps
     const { backups: baks } = await api.listBackups(row.vmid)
     backups.value = baks
+    const { schedules: scheds } = await api.listSchedules(row.vmid)
+    schedules.value = scheds
+    if (scheduleForm.storage_id == null && storages.value.length > 0) {
+      scheduleForm.storage_id = storages.value[0].id
+    }
     if (backupStorageId.value == null && storages.value.length > 0) {
       backupStorageId.value = storages.value[0].id
     }
@@ -376,6 +388,86 @@ const metricModeOptions = [
   { label: 'CPU %', value: 'cpu' },
   { label: 'Disk baca/tulis', value: 'disk' },
   { label: 'Memori', value: 'mem' },
+]
+
+async function refreshSchedules() {
+  if (!selected.value) return
+  const { schedules: list } = await api.listSchedules(selected.value.vm.vmid)
+  schedules.value = list
+}
+
+async function createSchedule() {
+  if (!selected.value || scheduleForm.storage_id == null) return
+  error.value = ''
+  try {
+    await api.createSchedule(selected.value.vm.vmid, {
+      storage_id: scheduleForm.storage_id,
+      cron: scheduleForm.cron.trim(),
+      keep: scheduleForm.keep,
+      enabled: scheduleForm.enabled,
+    })
+    message.success('Jadwal backup dibuat')
+    await refreshSchedules()
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : 'Gagal membuat jadwal'
+  }
+}
+
+async function toggleSchedule(row: BackupSchedule) {
+  if (!selected.value) return
+  try {
+    await api.updateSchedule(selected.value.vm.vmid, row.id, {
+      storage_id: row.storage_id,
+      cron: row.cron,
+      keep: row.keep,
+      enabled: !row.enabled,
+    })
+    await refreshSchedules()
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : 'Gagal mengubah jadwal'
+  }
+}
+
+function confirmDeleteSchedule(row: BackupSchedule) {
+  if (!selected.value) return
+  const vmid = selected.value.vm.vmid
+  dialog.warning({
+    title: 'Hapus jadwal backup',
+    content: `Hapus jadwal "${row.cron}"? Arsip backup yang sudah ada tidak ikut terhapus.`,
+    positiveText: 'Hapus',
+    negativeText: 'Batal',
+    onPositiveClick: async () => {
+      await api.deleteSchedule(vmid, row.id)
+      message.success('Jadwal terhapus')
+      await refreshSchedules()
+    },
+  })
+}
+
+const scheduleColumns: DataTableColumns<BackupSchedule> = [
+  { title: 'Cron', key: 'cron', width: 160 },
+  { title: 'Keep', key: 'keep', width: 70 },
+  {
+    title: 'Aktif',
+    key: 'enabled',
+    width: 90,
+    render: (row) =>
+      h(NTag, { size: 'small', type: row.enabled ? 'success' : 'default' }, { default: () => (row.enabled ? 'ya' : 'tidak') }),
+  },
+  { title: 'Terakhir jalan', key: 'last_run_at', width: 180, render: (row) => row.last_run_at ?? '-' },
+  { title: 'Berikutnya', key: 'next_run_at', width: 180, render: (row) => row.next_run_at ?? '-' },
+  {
+    title: 'Aksi',
+    key: 'actions',
+    width: 180,
+    render: (row) =>
+      h(NSpace, null, {
+        default: () => [
+          h(NButton, { size: 'tiny', onClick: () => toggleSchedule(row) }, { default: () => (row.enabled ? 'Nonaktifkan' : 'Aktifkan') }),
+          h(NButton, { size: 'tiny', type: 'error', onClick: () => confirmDeleteSchedule(row) }, { default: () => 'Hapus' }),
+        ],
+      }),
+  },
 ]
 
 const snapshotColumns: DataTableColumns<VMSnapshot> = [
@@ -647,7 +739,31 @@ onMounted(() => void loadAll())
       <n-data-table :columns="backupColumns" :data="backups" :row-key="(row: Backup) => row.id" size="small" />
       <n-empty v-if="backups.length === 0" description="Belum ada backup untuk VM ini" style="padding: 20px 0" />
       <n-text depth="3" style="display: block; margin-top: 10px; font-size: 12px">
-        Backup v1: arsip penuh (metadata.json + disk qcow2) saat VM stopped. Jadwal & retensi menyusul.
+        Backup v1: arsip penuh (metadata.json + disk qcow2) saat VM stopped.
+      </n-text>
+
+      <n-text strong style="display: block; margin: 20px 0 10px">Jadwal Backup</n-text>
+      <n-form inline style="margin-bottom: 12px" @submit.prevent="createSchedule">
+        <n-form-item label="Storage">
+          <n-select v-model:value="scheduleForm.storage_id" :options="storageOptions()" style="width: 240px" />
+        </n-form-item>
+        <n-form-item label="Cron">
+          <n-input v-model:value="scheduleForm.cron" placeholder="0 3 * * *" style="width: 150px" />
+        </n-form-item>
+        <n-form-item label="Keep">
+          <n-input-number v-model:value="scheduleForm.keep" :min="0" style="width: 90px" />
+        </n-form-item>
+        <n-form-item label="Aktif"><n-switch v-model:value="scheduleForm.enabled" /></n-form-item>
+        <n-button type="primary" attr-type="submit" :disabled="scheduleForm.storage_id == null || !scheduleForm.cron.trim()">
+          Buat Jadwal
+        </n-button>
+      </n-form>
+      <n-data-table :columns="scheduleColumns" :data="schedules" :row-key="(row: BackupSchedule) => row.id" size="small" />
+      <n-empty v-if="schedules.length === 0" description="Belum ada jadwal backup pada VM ini" style="padding: 16px 0" />
+      <n-text depth="3" style="display: block; margin-top: 10px; font-size: 12px">
+        Format cron 5 kolom (menit jam tgl bulan hari-minggu), cth. <code>0 3 * * *</code> = tiap hari 03:00.
+        Keep = jumlah arsip sukses jadwal ini yang dipertahankan (arsip lebih tua dihapus otomatis; 0 = semua).
+        Backup terjadwal hanya jalan saat VM stopped — bila VM hidup pada waktunya, jadwal dilewati dan dijadwalkan ulang periode berikutnya.
       </n-text>
     </n-card>
   </AppLayout>

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -46,8 +47,8 @@ type createTaskRequest struct {
 	ParamsJSON json.RawMessage `json:"params,omitempty"`
 }
 
-// enqueueTask membuat task dari request terverifikasi; dipakai endpoint generik & inventor.
-func (s *Server) enqueueTask(r *http.Request, taskType string, params json.RawMessage, resourceKey string) (db.Task, *apiError) {
+// enqueueTask membuat task dari konteks terverifikasi; dipakai endpoint HTTP & scheduler.
+func (s *Server) enqueueTask(ctx context.Context, userID *int64, taskType string, params json.RawMessage, resourceKey string) (db.Task, *apiError) {
 	if s.db == nil {
 		return db.Task{}, &apiError{http.StatusServiceUnavailable, "db_unavailable", "database tidak tersedia"}
 	}
@@ -62,26 +63,32 @@ func (s *Server) enqueueTask(r *http.Request, taskType string, params json.RawMe
 		ID:         task.NewID(hostname, taskType),
 		Type:       taskType,
 		ParamsJSON: string(params),
-	}
-	if user := currentUser(r); user != nil {
-		uid := user.ID
-		t.UserID = &uid
+		UserID:     userID,
 	}
 	if resourceKey != "" {
 		t.ResourceKey = &resourceKey
 	}
-	if err := s.db.CreateTask(r.Context(), t); err != nil {
+	if err := s.db.CreateTask(ctx, t); err != nil {
 		if errors.Is(err, db.ErrTaskLocked) {
 			return db.Task{}, &apiError{http.StatusConflict, "resource_locked", "resource yang sama sedang memiliki task aktif"}
 		}
 		s.logger.Error("buat task gagal", "error", err)
 		return db.Task{}, &apiError{http.StatusInternalServerError, "internal", "gagal membuat task"}
 	}
-	created, err := s.db.GetTask(r.Context(), t.ID)
+	created, err := s.db.GetTask(ctx, t.ID)
 	if err != nil {
 		return t, nil
 	}
 	return created, nil
+}
+
+// userIDFrom mengambil id user login dari context request (nil bila tak ada).
+func userIDFrom(r *http.Request) *int64 {
+	if u := currentUser(r); u != nil {
+		id := u.ID
+		return &id
+	}
+	return nil
 }
 
 type apiError struct {
@@ -115,7 +122,7 @@ func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 			resourceKey = "vm:" + strconv.Itoa(p.VMID)
 		}
 	}
-	t, aerr := s.enqueueTask(r, req.Type, req.ParamsJSON, resourceKey)
+	t, aerr := s.enqueueTask(r.Context(), userIDFrom(r), req.Type, req.ParamsJSON, resourceKey)
 	if aerr != nil {
 		writeError(w, aerr.status, aerr.code, aerr.message)
 		return
@@ -125,7 +132,7 @@ func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 
 // handleEnqueueInventory: POST /api/v1/nodes/local/tasks/inventory-refresh -> 202 task.
 func (s *Server) handleEnqueueInventory(w http.ResponseWriter, r *http.Request) {
-	t, aerr := s.enqueueTask(r, "node.inventory.refresh", nil, inventoryResourceKey)
+	t, aerr := s.enqueueTask(r.Context(), userIDFrom(r), "node.inventory.refresh", nil, inventoryResourceKey)
 	if aerr != nil {
 		writeError(w, aerr.status, aerr.code, aerr.message)
 		return

@@ -150,6 +150,24 @@ export const api = {
     }),
   deleteBackup: (backupId: string) =>
     request<{ status: string }>(`/api/v1/backups/${encodeURIComponent(backupId)}`, { method: 'DELETE' }),
+  listSchedules: (vmid: number) =>
+    request<{ schedules: BackupSchedule[] }>(`/api/v1/vms/${vmid}/schedules`),
+  createSchedule: (vmid: number, input: { storage_id: number; cron: string; keep: number; enabled: boolean }) =>
+    request<BackupSchedule>(`/api/v1/vms/${vmid}/schedules`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+  updateSchedule: (
+    vmid: number,
+    scheduleId: number,
+    input: { storage_id: number; cron: string; keep: number; enabled: boolean },
+  ) =>
+    request<BackupSchedule>(`/api/v1/vms/${vmid}/schedules/${scheduleId}`, {
+      method: 'PUT',
+      body: JSON.stringify(input),
+    }),
+  deleteSchedule: (vmid: number, scheduleId: number) =>
+    request<{ status: string }>(`/api/v1/vms/${vmid}/schedules/${scheduleId}`, { method: 'DELETE' }),
   vmMetrics: (vmid: number, limit = 120) =>
     request<{ vmid: number; latest: MetricPoint | null; points: MetricPoint[] }>(
       `/api/v1/vms/${vmid}/metrics?limit=${limit}`,
@@ -203,11 +221,24 @@ export interface MetricPoint {
   disk_write_bps: number
 }
 
+export interface BackupSchedule {
+  id: number
+  vmid: number
+  storage_id: number
+  cron: string
+  keep: number
+  enabled: boolean
+  last_run_at?: string | null
+  next_run_at?: string | null
+  created_at: string
+}
+
 export interface Backup {
   id: string
   vmid: number
   vm_name: string
   storage_id: number
+  schedule_id?: number | null
   status: 'running' | 'success' | 'error'
   size_bytes: number
   error?: string

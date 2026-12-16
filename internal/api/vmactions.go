@@ -48,7 +48,7 @@ func (s *Server) handleVMAction(w http.ResponseWriter, r *http.Request) {
 		params["mode"] = spec.mode
 	}
 	rawParams, _ := json.Marshal(params)
-	t, aerr := s.enqueueTask(r, spec.taskType, rawParams, "vm:"+strconv.Itoa(vmid))
+	t, aerr := s.enqueueTask(r.Context(), userIDFrom(r), spec.taskType, rawParams, "vm:"+strconv.Itoa(vmid))
 	if aerr != nil {
 		writeError(w, aerr.status, aerr.code, aerr.message)
 		return

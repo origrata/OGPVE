@@ -14,7 +14,7 @@ import (
 
 func (s *Server) enqueueWithResource(w http.ResponseWriter, r *http.Request, taskType string, params map[string]any, resourceKey string) {
 	rawParams, _ := json.Marshal(params)
-	t, aerr := s.enqueueTask(r, taskType, rawParams, resourceKey)
+	t, aerr := s.enqueueTask(r.Context(), userIDFrom(r), taskType, rawParams, resourceKey)
 	if aerr != nil {
 		writeError(w, aerr.status, aerr.code, aerr.message)
 		return

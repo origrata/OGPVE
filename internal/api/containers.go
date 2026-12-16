@@ -85,7 +85,7 @@ func (s *Server) handleCreateContainer(w http.ResponseWriter, r *http.Request) {
 		in.UserID = &uid
 	}
 	params, _ := json.Marshal(in)
-	t, aerr := s.enqueueTask(r, "ct.create", params, "ctname:"+in.Name)
+	t, aerr := s.enqueueTask(r.Context(), userIDFrom(r), "ct.create", params, "ctname:"+in.Name)
 	if aerr != nil {
 		writeError(w, aerr.status, aerr.code, aerr.message)
 		return
@@ -138,7 +138,7 @@ func (s *Server) handleContainerAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	params, _ := json.Marshal(map[string]any{"ctid": ctid})
-	t, aerr := s.enqueueTask(r, taskType, params, "ct:"+strconv.Itoa(ctid))
+	t, aerr := s.enqueueTask(r.Context(), userIDFrom(r), taskType, params, "ct:"+strconv.Itoa(ctid))
 	if aerr != nil {
 		writeError(w, aerr.status, aerr.code, aerr.message)
 		return
@@ -156,7 +156,7 @@ func (s *Server) handleDestroyContainer(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	params, _ := json.Marshal(map[string]any{"ctid": ctid})
-	t, aerr := s.enqueueTask(r, "ct.destroy", params, "ct:"+strconv.Itoa(ctid))
+	t, aerr := s.enqueueTask(r.Context(), userIDFrom(r), "ct.destroy", params, "ct:"+strconv.Itoa(ctid))
 	if aerr != nil {
 		writeError(w, aerr.status, aerr.code, aerr.message)
 		return

@@ -59,6 +59,8 @@ type backupParams struct {
 	BackupID        string `json:"backup_id,omitempty"`
 	Name            string `json:"name,omitempty"`
 	TargetStorageID int64  `json:"target_storage_id,omitempty"`
+	ScheduleID      int64  `json:"schedule_id,omitempty"`
+	Keep            int    `json:"keep,omitempty"` // retensi per jadwal; 0 = pertahankan semua
 }
 
 func (m *Manager) handleBackup(tc *task.Context) error {
@@ -85,8 +87,12 @@ func (m *Manager) handleBackup(tc *task.Context) error {
 
 	backupID := newBackupID(p.VMID)
 	dir := backupDir(storage.Path, p.VMID, backupID)
+	var scheduleID *int64
+	if p.ScheduleID > 0 {
+		scheduleID = &p.ScheduleID
+	}
 	if _, err := m.Store.CreateBackupRow(ctx, db.Backup{
-		ID: backupID, VMID: p.VMID, VMName: detail.VM.Name, StorageID: p.StorageID,
+		ID: backupID, VMID: p.VMID, VMName: detail.VM.Name, StorageID: p.StorageID, ScheduleID: scheduleID,
 	}); err != nil {
 		return fmt.Errorf("daftar backup: %w", err)
 	}
@@ -137,8 +143,48 @@ func (m *Manager) handleBackup(tc *task.Context) error {
 		return err
 	}
 	tc.Log("backup selesai id=%s ukuran total %d byte", backupID, totalSize)
+	m.pruneScheduleBackups(tc, detail.VM.VMID, p)
 	tc.Progress(100)
 	return nil
+}
+
+// pruneScheduleBackups menghapus arsip sukses tertua milik jadwal ini yang
+// melebihi keep. Kegagalan prune hanya dicatat (backup utamanya sudah sukses).
+func (m *Manager) pruneScheduleBackups(tc *task.Context, vmid int, p backupParams) {
+	if p.ScheduleID <= 0 || p.Keep <= 0 {
+		return
+	}
+	ctx := tc.Ctx()
+	all, err := m.Store.ListBackupsByVM(ctx, vmid)
+	if err != nil {
+		tc.LogLevel("warn", "retensi: gagal membaca daftar backup: %v", err)
+		return
+	}
+	kept := 0
+	for _, b := range all { // terbaru dulu
+		if b.ScheduleID == nil || *b.ScheduleID != p.ScheduleID || b.Status != "success" {
+			continue
+		}
+		kept++
+		if kept <= p.Keep {
+			continue
+		}
+		st, err := m.Store.GetStorage(ctx, b.StorageID)
+		if err != nil {
+			tc.LogLevel("warn", "retensi: storage arsip %s hilang, baris tetap dihapus tanpa berkas", b.ID)
+		} else {
+			dir := backupDir(st.Path, b.VMID, b.ID)
+			if err := os.RemoveAll(dir); err != nil {
+				tc.LogLevel("warn", "retensi: hapus direktori %s gagal: %v", dir, err)
+				continue
+			}
+		}
+		if err := m.Store.DeleteBackupRow(ctx, b.ID); err != nil {
+			tc.LogLevel("warn", "retensi: hapus baris %s gagal: %v", b.ID, err)
+			continue
+		}
+		tc.Log("retensi: arsip lama %s dihapus (keep=%d)", b.ID, p.Keep)
+	}
 }
 
 func (m *Manager) handleRestore(tc *task.Context) error {
