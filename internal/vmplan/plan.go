@@ -13,7 +13,8 @@ import (
 
 // Options melengkapi hal yang hanya diketahui runtime/preview.
 type Options struct {
-	NetMode      string // "bridge" (default) | "user" | "none"
+	NetMode      string         // "bridge" (default) | "tap" | "user" | "none"
+	TapNames     map[int]string // nama tap deterministik per indeks NIC (mode tap)
 	RunDir       string
 	VNCPort      int // port TCP VNC; 0 = none
 	Daemonize    bool
@@ -47,8 +48,11 @@ func Build(detail db.VMDetail, storages map[int64]db.Storage, opts Options) (qem
 			Format: d.Format, Cache: d.Cache, Readonly: d.Readonly,
 		})
 	}
-	for _, n := range detail.NICs {
-		cfg.NICs = append(cfg.NICs, qemu.NIC{Model: n.Model, Bridge: n.Bridge, VLANTag: n.VLANTag, MAC: n.MAC})
+	for i, n := range detail.NICs {
+		cfg.NICs = append(cfg.NICs, qemu.NIC{
+			Model: n.Model, Bridge: n.Bridge, VLANTag: n.VLANTag, MAC: n.MAC,
+			IfName: opts.TapNames[i],
+		})
 	}
 	return cfg, nil
 }

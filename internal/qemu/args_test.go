@@ -165,6 +165,25 @@ func TestGenerateGuestAgentChannel(t *testing.T) {
 	}
 }
 
+func TestGenerateTapNetMode(t *testing.T) {
+	args, err := Generate(Config{
+		VMID: 100, Name: "tap-vm", Cores: 1, MemoryMB: 512, NetMode: "tap",
+		NICs: []NIC{{Bridge: "vmbr0", IfName: "tapv100i0"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	contains(t, args, "-netdev tap,id=net0,ifname=tapv100i0,script=no,downscript=no")
+
+	_, err = Generate(Config{
+		VMID: 100, Name: "tap-vm", Cores: 1, MemoryMB: 512, NetMode: "tap",
+		NICs: []NIC{{Bridge: "vmbr0"}},
+	})
+	if err == nil {
+		t.Fatal("mode tap tanpa IfName harus error")
+	}
+}
+
 func TestBootOrderArg(t *testing.T) {
 	cases := map[string]string{
 		"":                "",

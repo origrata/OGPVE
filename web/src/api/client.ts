@@ -215,6 +215,20 @@ export const api = {
   deleteACL: (id: number) => request<{ status: string }>(`/api/v1/acl/${id}`, { method: 'DELETE' }),
   listAudit: (limit = 200) =>
     request<{ audit: AuditEntry[] }>(`/api/v1/audit?limit=${limit}`),
+  listFirewallRules: (vmid: number) =>
+    request<{ rules: FirewallRule[]; firewall_enabled: boolean }>(`/api/v1/vms/${vmid}/firewall/rules`),
+  createFirewallRule: (vmid: number, input: FirewallRuleInput) =>
+    request<FirewallRule>(`/api/v1/vms/${vmid}/firewall/rules`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+  deleteFirewallRule: (vmid: number, ruleId: number) =>
+    request<{ status: string }>(`/api/v1/vms/${vmid}/firewall/rules/${ruleId}`, { method: 'DELETE' }),
+  setFirewall: (vmid: number, enabled: boolean) =>
+    request<{ firewall_enabled: boolean; task: Task | null; warning?: string }>(`/api/v1/vms/${vmid}/firewall`, {
+      method: 'POST',
+      body: JSON.stringify({ enabled }),
+    }),
   vmGuestInfo: (vmid: number) =>
     request<{
       vmid: number
@@ -293,6 +307,29 @@ export interface Container {
   bridge: string
   unprivileged: boolean
   created_at: string
+}
+
+export interface FirewallRule {
+  id: number
+  vmid: number
+  direction: 'in' | 'out'
+  action: 'accept' | 'drop'
+  protocol: 'all' | 'tcp' | 'udp' | 'icmp'
+  source: string
+  dest_port: string
+  comment: string
+  position: number
+  enabled: boolean
+  created_at: string
+}
+
+export interface FirewallRuleInput {
+  direction: string
+  action: string
+  protocol: string
+  source?: string
+  dest_port?: string
+  comment?: string
 }
 
 export interface MetricPoint {
@@ -385,6 +422,7 @@ export interface VM {
   bios: string
   boot_order: string
   template: boolean
+  firewall_enabled?: boolean
   created_at: string
 }
 
@@ -427,4 +465,5 @@ export interface VMCreateInput {
   disks: { storage_id: number; bus: string; size_gb: number; format: string }[]
   nics: { bridge: string }[]
   cloudinit?: { user: string; sshkeys: string; ipconfig: string; nameserver: string; packages: string }
+  firewall_enabled?: boolean
 }

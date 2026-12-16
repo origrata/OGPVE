@@ -23,7 +23,7 @@ import {
   type DataTableColumns,
 } from 'naive-ui'
 import AppLayout from '../layouts/AppLayout.vue'
-import { api, type Backup, type BackupSchedule, type MetricPoint, type Storage, type VM, type VMDetail, type VMSnapshot } from '../api/client'
+import { api, type Backup, type BackupSchedule, type FirewallRule, type MetricPoint, type Storage, type VM, type VMDetail, type VMSnapshot } from '../api/client'
 
 const dialog = useDialog()
 const message = useMessage()
@@ -51,6 +51,15 @@ const scheduleForm = reactive({
   keep: 7,
   enabled: true,
 })
+const fwRules = ref<FirewallRule[]>([])
+const fwForm = reactive({
+  direction: 'in',
+  action: 'accept',
+  protocol: 'tcp',
+  source: '',
+  dest_port: '',
+  comment: '',
+})
 const metricPoints = ref<MetricPoint[]>([])
 const metricLatest = ref<MetricPoint | null>(null)
 const guestInfo = ref<Awaited<ReturnType<typeof api.vmGuestInfo>> | null>(null)
@@ -69,6 +78,7 @@ const form = reactive({
   disk_format: 'qcow2',
   bridge: 'vmbr0',
   packages: 'qemu-guest-agent',
+  firewall_enabled: false,
 })
 
 const biosOptions = [
@@ -130,6 +140,12 @@ async function selectVM(row: VM) {
     backups.value = baks
     const { schedules: scheds } = await api.listSchedules(row.vmid)
     schedules.value = scheds
+    try {
+      const fw = await api.listFirewallRules(row.vmid)
+      fwRules.value = fw.rules
+    } catch {
+      fwRules.value = []
+    }
     if (scheduleForm.storage_id == null && storages.value.length > 0) {
       scheduleForm.storage_id = storages.value[0].id
     }
@@ -483,6 +499,98 @@ const scheduleColumns: DataTableColumns<BackupSchedule> = [
   },
 ]
 
+async function refreshFirewallRules() {
+  if (!selected.value) return
+  const { rules } = await api.listFirewallRules(selected.value.vm.vmid)
+  fwRules.value = rules
+}
+
+async function onFirewallToggle(enabled: boolean) {
+  if (!selected.value) return
+  error.value = ''
+  try {
+    const resp = await api.setFirewall(selected.value.vm.vmid, enabled)
+    selected.value.vm.firewall_enabled = resp.firewall_enabled
+    if (resp.warning) {
+      message.warning(`Firewall ${enabled ? 'diaktifkan' : 'dinonaktifkan'} di konfigurasi; penerapan tertunda: ${resp.warning}`)
+    } else {
+      message.success(enabled ? 'Firewall diaktifkan (penerapan diantrekan)' : 'Firewall dinonaktifkan (pembersihan diantrekan)')
+    }
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : 'Gagal mengubah firewall'
+    if (selected.value) selected.value.vm.firewall_enabled = !enabled
+  }
+}
+
+async function createFirewallRule() {
+  if (!selected.value) return
+  error.value = ''
+  try {
+    await api.createFirewallRule(selected.value.vm.vmid, {
+      direction: fwForm.direction,
+      action: fwForm.action,
+      protocol: fwForm.protocol,
+      source: fwForm.source.trim() || undefined,
+      dest_port: fwForm.dest_port.trim() || undefined,
+      comment: fwForm.comment.trim() || undefined,
+    })
+    message.success('Aturan firewall dibuat — toggle firewall untuk menerapkan ulang pada VM berjalan')
+    fwForm.source = ''
+    fwForm.dest_port = ''
+    fwForm.comment = ''
+    await refreshFirewallRules()
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : 'Gagal membuat aturan firewall'
+  }
+}
+
+function confirmDeleteRule(row: FirewallRule) {
+  if (!selected.value) return
+  const vmid = selected.value.vm.vmid
+  dialog.warning({
+    title: 'Hapus aturan firewall',
+    content: `Hapus aturan ${row.direction} ${row.action} ${row.protocol} ${row.dest_port || '(semua port)'}?`,
+    positiveText: 'Hapus',
+    negativeText: 'Batal',
+    onPositiveClick: async () => {
+      await api.deleteFirewallRule(vmid, row.id)
+      message.success('Aturan terhapus')
+      await refreshFirewallRules()
+    },
+  })
+}
+
+const fwColumns: DataTableColumns<FirewallRule> = [
+  { title: 'Arah', key: 'direction', width: 70 },
+  { title: 'Aksi', key: 'action', width: 90 },
+  { title: 'Proto', key: 'protocol', width: 80 },
+  { title: 'Source/Dest', key: 'source', width: 150, render: (row) => row.source || '-' },
+  { title: 'Port', key: 'dest_port', width: 90, render: (row) => row.dest_port || '-' },
+  { title: 'Komentar', key: 'comment', ellipsis: { tooltip: true } },
+  {
+    title: 'Aksi',
+    key: 'actions',
+    width: 90,
+    render: (row) =>
+      h(NButton, { size: 'tiny', type: 'error', onClick: () => confirmDeleteRule(row) }, { default: () => 'Hapus' }),
+  },
+]
+
+const fwDirectionOptions = [
+  { label: 'Masuk (in)', value: 'in' },
+  { label: 'Keluar (out)', value: 'out' },
+]
+const fwActionOptions = [
+  { label: 'Accept', value: 'accept' },
+  { label: 'Drop', value: 'drop' },
+]
+const fwProtocolOptions = [
+  { label: 'tcp', value: 'tcp' },
+  { label: 'udp', value: 'udp' },
+  { label: 'icmp', value: 'icmp' },
+  { label: 'semua', value: 'all' },
+]
+
 const snapshotColumns: DataTableColumns<VMSnapshot> = [
   { title: 'Nama', key: 'name', width: 180 },
   { title: 'Deskripsi', key: 'description', ellipsis: { tooltip: true } },
@@ -519,6 +627,7 @@ async function createVM() {
       cloudinit: form.packages.trim()
         ? { user: '', sshkeys: '', ipconfig: '', nameserver: '', packages: form.packages.split(/[\n,]/).map((s) => s.trim()).filter(Boolean).join('\n') }
         : undefined,
+      firewall_enabled: form.firewall_enabled,
     })
     message.success(`VM ${detail.vm.vmid} (${detail.vm.name}) dibuat — tekan Start untuk menjalankannya`)
     form.name = ''
@@ -599,6 +708,7 @@ onMounted(() => void loadAll())
         <n-form-item label="Format"><n-select v-model:value="form.disk_format" :options="formatOptions" style="width: 110px" /></n-form-item>
         <n-form-item label="Bridge"><n-input v-model:value="form.bridge" style="width: 110px" /></n-form-item>
         <n-form-item label="Paket cloud-init (pisah koma)"><n-input v-model:value="form.packages" placeholder="qemu-guest-agent" style="width: 220px" /></n-form-item>
+        <n-form-item label="Firewall"><n-switch v-model:value="form.firewall_enabled" /></n-form-item>
         <n-button type="primary" attr-type="submit" :disabled="!form.name.trim()">Buat VM</n-button>
       </n-form>
       <n-text depth="3" style="font-size: 12px">
@@ -788,6 +898,32 @@ onMounted(() => void loadAll())
         Format cron 5 kolom (menit jam tgl bulan hari-minggu), cth. <code>0 3 * * *</code> = tiap hari 03:00.
         Keep = jumlah arsip sukses jadwal ini yang dipertahankan (arsip lebih tua dihapus otomatis; 0 = semua).
         Backup terjadwal hanya jalan saat VM stopped — bila VM hidup pada waktunya, jadwal dilewati dan dijadwalkan ulang periode berikutnya.
+      </n-text>
+    </n-card>
+
+    <n-card v-if="selected" title="Firewall (iptables per-tap)" style="margin-top: 16px">
+      <template #header-extra>
+        <n-space align="center">
+          <n-text depth="3">Aktif:</n-text>
+          <n-switch :value="!!selected.vm.firewall_enabled" @update:value="(v: boolean) => onFirewallToggle(v)" />
+          <n-button size="small" @click="refreshFirewallRules">Muat ulang</n-button>
+        </n-space>
+      </template>
+      <n-form inline style="margin-bottom: 12px" @submit.prevent="createFirewallRule">
+        <n-form-item label="Arah"><n-select v-model:value="fwForm.direction" :options="fwDirectionOptions" style="width: 120px" /></n-form-item>
+        <n-form-item label="Aksi"><n-select v-model:value="fwForm.action" :options="fwActionOptions" style="width: 110px" /></n-form-item>
+        <n-form-item label="Protokol"><n-select v-model:value="fwForm.protocol" :options="fwProtocolOptions" style="width: 110px" /></n-form-item>
+        <n-form-item label="Source/Dest"><n-input v-model:value="fwForm.source" placeholder="10.0.0.0/24 (kosong = semua)" style="width: 170px" /></n-form-item>
+        <n-form-item label="Port tujuan"><n-input v-model:value="fwForm.dest_port" placeholder="22 / 8000-8010" style="width: 140px" /></n-form-item>
+        <n-form-item label="Komentar"><n-input v-model:value="fwForm.comment" placeholder="(opsional)" style="width: 150px" /></n-form-item>
+        <n-button type="primary" attr-type="submit">Tambah Aturan</n-button>
+      </n-form>
+      <n-data-table :columns="fwColumns" :data="fwRules" :row-key="(row: FirewallRule) => row.id" size="small" />
+      <n-empty v-if="fwRules.length === 0" description="Belum ada aturan firewall" style="padding: 20px 0" />
+      <n-text depth="3" style="display: block; margin-top: 10px; font-size: 12px">
+        Bila firewall aktif, inbound ke VM yang tidak cocok aturan accept akan di-drop (outbound tetap lolos kecuali ada aturan drop).
+        Aturan diterapkan agent pada tap VM saat start / saat toggle; mode jaringan user-mode atau bridge-helper tidak bisa menerapkan per-tap
+        (agent mencatat peringatan di log task). Ubah aturan pada VM berjalan memerlukan toggle off/on untuk menerapkan ulang.
       </n-text>
     </n-card>
   </AppLayout>

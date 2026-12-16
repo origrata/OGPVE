@@ -19,6 +19,10 @@ RuntimeDirectoryMode=0755
 # biner setuid yang dipakai QEMU untuk membuat tap pada bridge vmbr0; dengan
 # NoNewPrivileges=true setuid itu diabaikan dan mode bridge tidak akan jalan.
 NoNewPrivileges=false
+# CAP_NET_ADMIN ambient untuk membuat tap deterministik + memasang aturan
+# firewall per-TAP (mode tap; lihat internal/hypervisor/netdev.go). Agent tetap
+# berjalan sebagai user ogpve non-root selain kapabilitas ini.
+AmbientCapabilities=CAP_NET_ADMIN
 ProtectSystem=full
 ReadWritePaths=/var/lib/ogpve /run/ogpve
 ProtectHome=true

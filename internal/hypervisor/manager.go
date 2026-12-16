@@ -33,6 +33,8 @@ type Manager struct {
 	OVMFCode         string // override path OVMF_CODE; kosong = cari kandidat distro
 	OVMFVarsTemplate string // override path template OVMF_VARS; kosong = cari kandidat
 	ShutdownTimeout  time.Duration
+	// CommandRunner menjalankan perintah host ip/iptables (test mengisinya dengan fake).
+	CommandRunner CommandRunner
 
 	mu    sync.Mutex
 	procs map[int]*procEntry
@@ -80,6 +82,7 @@ func (m *Manager) Handlers() map[string]task.Handler {
 		"vm.snapshot.delete":   m.handleSnapshotDelete,
 		"vm.backup":            m.handleBackup,
 		"vm.restore":           m.handleRestore,
+		"vm.firewall":          m.handleFirewallApply,
 	}
 }
 
@@ -114,10 +117,14 @@ func (m *Manager) setStatus(ctx context.Context, vmid int, status string) {
 }
 
 // ChooseNetMode memutuskan mode jaringan runtime (murni, teruji):
-// tanpa NIC -> none; bridge ada + helper ada -> bridge; selain itu user (dev).
-func ChooseNetMode(nicCount int, bridgeExists, helperExists bool) string {
+// tanpa NIC -> none; bridge ada dan tap bisa dibuat agent -> tap deterministik;
+// bridge+helper -> bridge (tap anonim); selain itu user (dev).
+func ChooseNetMode(nicCount int, bridgeExists, helperExists, canTap bool) string {
 	if nicCount == 0 {
 		return "none"
+	}
+	if bridgeExists && canTap {
+		return "tap"
 	}
 	if bridgeExists && helperExists {
 		return "bridge"
@@ -250,22 +257,48 @@ func (m *Manager) buildRuntimeConfig(ctx context.Context, tc *task.Context, deta
 	}
 
 	netMode := "none"
+	var tapNames map[int]string
+	var warnings []string
 	if len(detail.NICs) > 0 {
 		bridge := detail.NICs[0].Bridge
-		netMode = ChooseNetMode(len(detail.NICs), bridgeExists(bridge), bridgeHelperExists())
-	}
-	var warnings []string
-	if netMode == "user" {
-		warnings = append(warnings, fmt.Sprintf("bridge %q/helper tidak tersedia di host — memakai jaringan user-mode (NAT SLiRP) untuk start ini; mode bridge butuh vmbr0 + qemu-bridge-helper (installer node)", detail.NICs[0].Bridge))
+		netMode = ChooseNetMode(len(detail.NICs), bridgeExists(bridge), bridgeHelperExists(), m.canManageTap())
+		switch netMode {
+		case "tap":
+			bindings := tapBindingsDariDetail(detail)
+			tapNames = map[int]string{}
+			for i, b := range bindings {
+				if err := m.ensureTap(ctx, b.Tap, b.Bridge); err != nil {
+					return qemu.Config{}, nil, fmt.Errorf("siapkan tap %s: %w", b.Tap, err)
+				}
+				tapNames[i] = b.Tap
+				tc.Log("tap %s dipasang ke bridge %s", b.Tap, b.Bridge)
+			}
+			if detail.VM.FirewallEnabled {
+				rules, err := m.Store.ListFirewallRules(ctx, detail.VM.VMID)
+				if err != nil {
+					return qemu.Config{}, nil, err
+				}
+				if err := m.applyFirewall(ctx, detail.VM.VMID, rules, bindings); err != nil {
+					return qemu.Config{}, nil, fmt.Errorf("terapkan firewall (fail-closed): %w", err)
+				}
+				tc.Log("firewall diterapkan (%d aturan) pada tap deterministik", len(rules))
+			}
+		case "bridge":
+			if detail.VM.FirewallEnabled {
+				warnings = append(warnings, "firewall aktif di DB tetapi mode bridge-helper tidak punya nama tap deterministik — aturan TIDAK diterapkan pada start ini")
+			}
+		case "user":
+			warnings = append(warnings, fmt.Sprintf("bridge %q/helper tidak tersedia di host — memakai jaringan user-mode (NAT SLiRP) untuk start ini; mode bridge butuh vmbr0 + qemu-bridge-helper (installer node)", detail.NICs[0].Bridge))
+		}
 	}
 	for _, n := range detail.NICs {
-		if n.VLANTag != nil && *n.VLANTag != 0 && netMode == "user" {
-			warnings = append(warnings, fmt.Sprintf("vlan_tag %d pada NIC %s diabaikan dalam mode user", *n.VLANTag, n.Bridge))
+		if n.VLANTag != nil && *n.VLANTag != 0 && netMode != "bridge" {
+			warnings = append(warnings, fmt.Sprintf("vlan_tag %d pada NIC %s diabaikan pada mode %s (v1 tanpa vlan filtering bridge)", *n.VLANTag, n.Bridge, netMode))
 		}
 	}
 
 	opts := vmplan.Options{
-		NetMode: netMode, RunDir: m.runDir(), VNCPort: VNCPortFor(detail.VM.VMID),
+		NetMode: netMode, TapNames: tapNames, RunDir: m.runDir(), VNCPort: VNCPortFor(detail.VM.VMID),
 	}
 	if detail.VM.BIOS == "ovmf" {
 		code, vars, err := m.ensureUEFIVars(detail, storages)

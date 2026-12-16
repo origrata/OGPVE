@@ -30,6 +30,7 @@ type NIC struct {
 	Bridge  string
 	VLANTag *int
 	MAC     string
+	IfName  string // nama tap deterministik untuk NetMode "tap" (cth. tapv100i0)
 }
 
 // Config adalah input lengkap generator.
@@ -44,8 +45,10 @@ type Config struct {
 	BootOrder   string // token: disk|cdrom|network atau gaya lama "scsi0;net0"
 	Disks       []Disk
 	NICs        []NIC
-	// NetMode: "bridge" (default bila NIC ada), "user" (user-mode/SLiRP, tanpa
-	// privilese host — fallback dev), "none" (tanpa jaringan sama sekali).
+	// NetMode: "bridge" (default bila NIC ada; helper QEMU), "tap" (tap bernama
+	// pasti dibuat runtime dan dipasang ke bridge — prasyarat firewall per-VM),
+	// "user" (user-mode/SLiRP, tanpa privilese host — fallback dev),
+	// "none" (tanpa jaringan sama sekali).
 	NetMode      string
 	CloudInitISO string // path ISO cloud-init (NoCloud); kosong = tanpa
 	// Firmware UEFI:
@@ -176,7 +179,7 @@ func Generate(cfg Config) ([]string, error) {
 		netMode = "bridge"
 	}
 	switch netMode {
-	case "bridge", "user":
+	case "bridge", "user", "tap":
 		for i, n := range cfg.NICs {
 			na, err := nicArgs(i, n, netMode)
 			if err != nil {
@@ -301,6 +304,16 @@ func nicArgs(index int, n NIC, netMode string) ([]string, error) {
 	if netMode == "user" {
 		// User-mode (SLiRP): tanpa privilese host, guest ter-NAT di 10.0.2.x.
 		netdev = fmt.Sprintf("user,id=%s", netdevID)
+	}
+	if netMode == "tap" {
+		if err := checkSafe("ifname", n.IfName); err != nil {
+			return nil, err
+		}
+		if n.IfName == "" || len(n.IfName) > 15 {
+			return nil, fmt.Errorf("mode tap membutuhkan nama interface (maks 15 karakter): %q", n.IfName)
+		}
+		// Tap dibuat runtime (script=no) dan sudah dipasang ke bridge di sisi host.
+		netdev = fmt.Sprintf("tap,id=%s,ifname=%s,script=no,downscript=no", netdevID, n.IfName)
 	}
 	return []string{
 		"-netdev", netdev,

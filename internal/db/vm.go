@@ -9,20 +9,21 @@ import (
 
 // VM adalah definisi satu mesin virtual (desired state; status aktual diverifikasi M5).
 type VM struct {
-	ID          int64  `json:"id"`
-	VMID        int    `json:"vmid"`
-	Name        string `json:"name"`
-	NodeID      string `json:"node_id"`
-	Status      string `json:"status"`
-	Cores       int    `json:"cores"`
-	MemoryMB    int    `json:"memory_mb"`
-	MachineType string `json:"machine_type"`
-	BIOS        string `json:"bios"`
-	BootOrder   string `json:"boot_order"`
-	Template    bool   `json:"template"`
-	UserID      *int64 `json:"user_id,omitempty"`
-	CreatedAt   string `json:"created_at"`
-	UpdatedAt   string `json:"updated_at"`
+	ID              int64  `json:"id"`
+	VMID            int    `json:"vmid"`
+	Name            string `json:"name"`
+	NodeID          string `json:"node_id"`
+	Status          string `json:"status"`
+	Cores           int    `json:"cores"`
+	MemoryMB        int    `json:"memory_mb"`
+	MachineType     string `json:"machine_type"`
+	BIOS            string `json:"bios"`
+	BootOrder       string `json:"boot_order"`
+	Template        bool   `json:"template"`
+	FirewallEnabled bool   `json:"firewall_enabled"`
+	UserID          *int64 `json:"user_id,omitempty"`
+	CreatedAt       string `json:"created_at"`
+	UpdatedAt       string `json:"updated_at"`
 }
 
 // VMDisk adalah satu disk VM pada satu storage.
@@ -91,29 +92,31 @@ type NewNIC struct {
 
 // NewVM adalah input pembuatan VM (VMID dialokasikan DB: mulai 100).
 type NewVM struct {
-	Name        string       `json:"name"`
-	Cores       int          `json:"cores"`
-	MemoryMB    int          `json:"memory_mb"`
-	MachineType string       `json:"machine_type,omitempty"`
-	BIOS        string       `json:"bios,omitempty"`
-	BootOrder   string       `json:"boot_order,omitempty"`
-	UserID      *int64       `json:"-"`
-	Disks       []NewDisk    `json:"disks,omitempty"`
-	NICs        []NewNIC     `json:"nics,omitempty"`
-	CloudInit   *VMCloudInit `json:"cloudinit,omitempty"`
+	Name            string       `json:"name"`
+	Cores           int          `json:"cores"`
+	MemoryMB        int          `json:"memory_mb"`
+	MachineType     string       `json:"machine_type,omitempty"`
+	BIOS            string       `json:"bios,omitempty"`
+	BootOrder       string       `json:"boot_order,omitempty"`
+	FirewallEnabled bool         `json:"firewall_enabled,omitempty"`
+	UserID          *int64       `json:"-"`
+	Disks           []NewDisk    `json:"disks,omitempty"`
+	NICs            []NewNIC     `json:"nics,omitempty"`
+	CloudInit       *VMCloudInit `json:"cloudinit,omitempty"`
 }
 
-const vmColumns = `id, vmid, name, node_id, status, cores, memory_mb, machine_type, bios, boot_order, template, user_id, created_at, updated_at`
+const vmColumns = `id, vmid, name, node_id, status, cores, memory_mb, machine_type, bios, boot_order, template, user_id, created_at, updated_at, firewall_enabled`
 
 func scanVM(row interface{ Scan(dest ...any) error }) (VM, error) {
 	var v VM
-	var tmpl int
+	var tmpl, fw int
 	err := row.Scan(&v.ID, &v.VMID, &v.Name, &v.NodeID, &v.Status, &v.Cores, &v.MemoryMB,
-		&v.MachineType, &v.BIOS, &v.BootOrder, &tmpl, &v.UserID, &v.CreatedAt, &v.UpdatedAt)
+		&v.MachineType, &v.BIOS, &v.BootOrder, &tmpl, &v.UserID, &v.CreatedAt, &v.UpdatedAt, &fw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return VM{}, ErrNotFound
 	}
 	v.Template = tmpl != 0
+	v.FirewallEnabled = fw != 0
 	return v, err
 }
 
@@ -147,9 +150,9 @@ func (s *Store) CreateVM(ctx context.Context, in NewVM) (VMDetail, error) {
 	defer tx.Rollback() // nol bila sudah Commit
 
 	res, err := tx.ExecContext(ctx, `
-		INSERT INTO vms(vmid, name, cores, memory_mb, machine_type, bios, boot_order, user_id)
-		VALUES ((SELECT COALESCE(MAX(vmid), 99) + 1 FROM vms), ?, ?, ?, ?, ?, ?, ?)`,
-		in.Name, in.Cores, in.MemoryMB, in.MachineType, in.BIOS, in.BootOrder, in.UserID)
+		INSERT INTO vms(vmid, name, cores, memory_mb, machine_type, bios, boot_order, user_id, firewall_enabled)
+		VALUES ((SELECT COALESCE(MAX(vmid), 99) + 1 FROM vms), ?, ?, ?, ?, ?, ?, ?, ?)`,
+		in.Name, in.Cores, in.MemoryMB, in.MachineType, in.BIOS, in.BootOrder, in.UserID, boolToInt(in.FirewallEnabled))
 	if err != nil {
 		return VMDetail{}, err
 	}
@@ -323,8 +326,8 @@ func (s *Store) UpdateVMConfig(ctx context.Context, vmid int, in NewVM) (VMDetai
 	}
 	res, err := s.DB.ExecContext(ctx, `
 		UPDATE vms SET name = ?, cores = ?, memory_mb = ?, machine_type = ?, bios = ?, boot_order = ?,
-			updated_at = datetime('now') WHERE vmid = ?`,
-		in.Name, in.Cores, in.MemoryMB, in.MachineType, in.BIOS, in.BootOrder, vmid)
+			firewall_enabled = ?, updated_at = datetime('now') WHERE vmid = ?`,
+		in.Name, in.Cores, in.MemoryMB, in.MachineType, in.BIOS, in.BootOrder, boolToInt(in.FirewallEnabled), vmid)
 	if err != nil {
 		return VMDetail{}, err
 	}

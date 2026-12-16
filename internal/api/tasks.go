@@ -32,6 +32,7 @@ var allowedTaskTypes = map[string]bool{
 	"vm.snapshot.delete":     true,
 	"vm.backup":              true,
 	"vm.restore":             true,
+	"vm.firewall":            true,
 	"ct.create":              true,
 	"ct.start":               true,
 	"ct.stop":                true,
@@ -112,6 +113,8 @@ func privilegeForTaskType(taskType string) authz.Privilege {
 		return authz.PrivVMSnapshotRollback
 	case "vm.backup", "vm.restore":
 		return authz.PrivVMBackup
+	case "vm.firewall":
+		return authz.PrivVMConfigNetwork
 	case "ct.create":
 		return authz.PrivVMAllocate
 	case "ct.destroy":

@@ -117,9 +117,9 @@ func (s *Store) CloneVM(ctx context.Context, sourceVMID int, newName string, tar
 	defer tx.Rollback()
 
 	res, err := tx.ExecContext(ctx, `
-		INSERT INTO vms(vmid, name, node_id, cores, memory_mb, machine_type, bios, boot_order, user_id)
-		VALUES ((SELECT COALESCE(MAX(vmid), 99) + 1 FROM vms), ?, ?, ?, ?, ?, ?, ?, ?)`,
-		newName, src.VM.NodeID, src.VM.Cores, src.VM.MemoryMB, src.VM.MachineType, src.VM.BIOS, src.VM.BootOrder, src.VM.UserID)
+		INSERT INTO vms(vmid, name, node_id, cores, memory_mb, machine_type, bios, boot_order, user_id, firewall_enabled)
+		VALUES ((SELECT COALESCE(MAX(vmid), 99) + 1 FROM vms), ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		newName, src.VM.NodeID, src.VM.Cores, src.VM.MemoryMB, src.VM.MachineType, src.VM.BIOS, src.VM.BootOrder, src.VM.UserID, boolToInt(src.VM.FirewallEnabled))
 	if err != nil {
 		return VMDetail{}, err
 	}

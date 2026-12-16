@@ -49,7 +49,9 @@ Berkas lama dicadangkan sebagai `90-ogpve.yaml.bak.<timestamp>`.
 
 Unit agent sengaja `NoNewPrivileges=false`: `qemu-bridge-helper` adalah biner setuid
 yang membuat tap pada bridge; hardening itu akan mematahkannya. Unit API tetap
-`NoNewPrivileges=true`.
+`NoNewPrivileges=true`. Agent juga mendapat `AmbientCapabilities=CAP_NET_ADMIN` agar
+bisa membuat tap deterministik (`tapv<vmid>i<idx>`) dan memasang aturan firewall
+per-VM (iptables) tanpa berjalan sebagai root penuh.
 
 ## Manual (alternatif installer)
 
