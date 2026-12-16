@@ -278,7 +278,7 @@ func (s *Server) requirePrivilege(priv authz.Privilege, next http.HandlerFunc) h
 	}
 }
 
-// aclGrantsForUser memuat grant ACL user sebagai authz.Grant.
+// aclGrantsForUser memuat grant ACL user ini ditambah grant semua group-nya.
 func (s *Server) aclGrantsForUser(ctx context.Context, userID int64) ([]authz.Grant, error) {
 	entries, err := s.db.ListACLForSubject(ctx, "user", userID)
 	if err != nil {
@@ -287,6 +287,19 @@ func (s *Server) aclGrantsForUser(ctx context.Context, userID int64) ([]authz.Gr
 	out := make([]authz.Grant, 0, len(entries))
 	for _, e := range entries {
 		out = append(out, authz.Grant{Path: e.Path, Role: e.Role})
+	}
+	groupIDs, err := s.db.ListGroupIDsForUser(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	for _, gid := range groupIDs {
+		groupEntries, err := s.db.ListACLForSubject(ctx, "group", gid)
+		if err != nil {
+			return nil, err
+		}
+		for _, e := range groupEntries {
+			out = append(out, authz.Grant{Path: e.Path, Role: e.Role})
+		}
 	}
 	return out, nil
 }

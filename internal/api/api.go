@@ -71,6 +71,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/acl", s.requirePrivilege(authz.PrivUserModify, s.handleListACL))
 	mux.HandleFunc("POST /api/v1/acl", s.requirePrivilege(authz.PrivUserModify, s.handleCreateACL))
 	mux.HandleFunc("DELETE /api/v1/acl/{id}", s.requirePrivilege(authz.PrivUserModify, s.handleDeleteACL))
+	mux.HandleFunc("GET /api/v1/groups", s.requirePrivilege(authz.PrivUserModify, s.handleListGroups))
+	mux.HandleFunc("POST /api/v1/groups", s.requirePrivilege(authz.PrivUserModify, s.handleCreateGroup))
+	mux.HandleFunc("DELETE /api/v1/groups/{id}", s.requirePrivilege(authz.PrivUserModify, s.handleDeleteGroup))
+	mux.HandleFunc("POST /api/v1/groups/{id}/members", s.requirePrivilege(authz.PrivUserModify, s.handleAddGroupMember))
+	mux.HandleFunc("DELETE /api/v1/groups/{id}/members/{userId}", s.requirePrivilege(authz.PrivUserModify, s.handleRemoveGroupMember))
 	// Node & task
 	mux.HandleFunc("GET /api/v1/nodes/local/info", s.requirePrivilege(authz.PrivSysAudit, s.handleLocalNodeInfo))
 	mux.HandleFunc("POST /api/v1/tasks", s.requireAuth(s.handleCreateTask)) // privilege per tipe di handler

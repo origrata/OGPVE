@@ -209,8 +209,19 @@ export const api = {
     ),
   deleteToken: (userId: number, tokenId: number) =>
     request<{ status: string }>(`/api/v1/users/${userId}/tokens/${tokenId}`, { method: 'DELETE' }),
+  listGroups: () => request<{ groups: Group[] }>('/api/v1/groups'),
+  createGroup: (name: string) =>
+    request<Group>('/api/v1/groups', { method: 'POST', body: JSON.stringify({ name }) }),
+  deleteGroup: (id: number) => request<{ status: string }>(`/api/v1/groups/${id}`, { method: 'DELETE' }),
+  addGroupMember: (groupId: number, userId: number) =>
+    request<Group>(`/api/v1/groups/${groupId}/members`, {
+      method: 'POST',
+      body: JSON.stringify({ user_id: userId }),
+    }),
+  removeGroupMember: (groupId: number, userId: number) =>
+    request<{ status: string }>(`/api/v1/groups/${groupId}/members/${userId}`, { method: 'DELETE' }),
   listACL: () => request<{ acl: ACLGrant[] }>('/api/v1/acl'),
-  createACL: (input: { subject_id: number; path: string; role: string }) =>
+  createACL: (input: { subject_type?: string; subject_id: number; path: string; role: string }) =>
     request<ACLGrant>('/api/v1/acl', { method: 'POST', body: JSON.stringify({ subject_type: 'user', ...input }) }),
   deleteACL: (id: number) => request<{ status: string }>(`/api/v1/acl/${id}`, { method: 'DELETE' }),
   listAudit: (limit = 200) =>
@@ -275,6 +286,13 @@ export const api = {
   ) => request<Task>(`/api/v1/containers/${ctid}/actions/${action}`, { method: 'POST' }),
   destroyContainer: (ctid: number) =>
     request<Task>(`/api/v1/containers/${ctid}`, { method: 'DELETE' }),
+}
+
+export interface Group {
+  id: number
+  name: string
+  members: ApiUser[]
+  created_at: string
 }
 
 export interface ACLGrant {

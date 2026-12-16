@@ -30,9 +30,19 @@ func (s *Server) handleListACL(w http.ResponseWriter, r *http.Request) {
 			names[u.ID] = u.Username
 		}
 	}
+	groupNames := map[int64]string{}
+	if groups, err := s.db.ListGroups(r.Context()); err == nil {
+		for _, g := range groups {
+			groupNames[g.ID] = "group:" + g.Name
+		}
+	}
 	out := make([]aclEntryResponse, 0, len(entries))
 	for _, e := range entries {
-		out = append(out, aclEntryResponse{ACLGrant: e, Username: names[e.SubjectID]})
+		label := names[e.SubjectID]
+		if e.SubjectType == "group" {
+			label = groupNames[e.SubjectID]
+		}
+		out = append(out, aclEntryResponse{ACLGrant: e, Username: label})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"acl": out})
 }
@@ -52,8 +62,8 @@ func (s *Server) handleCreateACL(w http.ResponseWriter, r *http.Request) {
 	if body.SubjectType == "" {
 		body.SubjectType = "user"
 	}
-	if body.SubjectType != "user" {
-		writeError(w, http.StatusBadRequest, "bad_request", "subject_type 'group' belum didukung (hanya 'user')")
+	if body.SubjectType != "user" && body.SubjectType != "group" {
+		writeError(w, http.StatusBadRequest, "bad_request", "subject_type harus 'user' atau 'group'")
 		return
 	}
 	if !authz.ValidACLPath(body.Path) {
@@ -64,7 +74,12 @@ func (s *Server) handleCreateACL(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad_request", "role tidak dikenal: "+body.Role)
 		return
 	}
-	if _, err := s.db.UserByID(r.Context(), body.SubjectID); err != nil {
+	if body.SubjectType == "group" {
+		if _, err := s.db.GetGroup(r.Context(), body.SubjectID); err != nil {
+			writeError(w, http.StatusBadRequest, "bad_request", "subject_id (group) tidak ditemukan")
+			return
+		}
+	} else if _, err := s.db.UserByID(r.Context(), body.SubjectID); err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", "subject_id tidak ditemukan")
 		return
 	}
@@ -83,7 +98,11 @@ func (s *Server) handleCreateACL(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	username := ""
-	if u, err := s.db.UserByID(r.Context(), created.SubjectID); err == nil {
+	if created.SubjectType == "group" {
+		if g, err := s.db.GetGroup(r.Context(), created.SubjectID); err == nil {
+			username = "group:" + g.Name
+		}
+	} else if u, err := s.db.UserByID(r.Context(), created.SubjectID); err == nil {
 		username = u.Username
 	}
 	writeJSON(w, http.StatusCreated, aclEntryResponse{ACLGrant: created, Username: username})

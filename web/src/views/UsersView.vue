@@ -16,7 +16,7 @@ import {
   type DataTableColumns,
 } from 'naive-ui'
 import AppLayout from '../layouts/AppLayout.vue'
-import { api, type ACLGrant, type ApiUser } from '../api/client'
+import { api, type ACLGrant, type ApiUser, type Group } from '../api/client'
 import { useAuthStore } from '../stores/auth'
 import QRCode from 'qrcode'
 
@@ -29,7 +29,15 @@ const loading = ref(false)
 const error = ref('')
 const form = reactive({ username: '', password: '', role: 'viewer' })
 const acls = ref<ACLGrant[]>([])
-const aclForm = reactive({ subject_id: null as number | null, path: '/vms/100', role: 'operator' })
+const aclForm = reactive({
+  subject_type: 'user',
+  subject_id: null as number | null,
+  path: '/vms/100',
+  role: 'operator',
+})
+const groups = ref<Group[]>([])
+const groupForm = reactive({ name: '' })
+const memberForm = reactive({ group_id: null as number | null, user_id: null as number | null })
 
 const roleOptions = [
   { label: 'viewer (baca saja)', value: 'viewer' },
@@ -94,6 +102,8 @@ async function load() {
     users.value = list
     const { acl } = await api.listACL()
     acls.value = acl
+    const { groups: gs } = await api.listGroups()
+    groups.value = gs
   } catch (e) {
     error.value = e instanceof Error ? e.message : 'Gagal memuat user'
   } finally {
@@ -251,6 +261,7 @@ async function createACL() {
   error.value = ''
   try {
     await api.createACL({
+      subject_type: aclForm.subject_type,
       subject_id: aclForm.subject_id,
       path: aclForm.path.trim(),
       role: aclForm.role,
@@ -271,6 +282,86 @@ function confirmDeleteACL(row: ACLGrant) {
     onPositiveClick: async () => {
       await api.deleteACL(row.id)
       message.success('Grant ACL terhapus')
+      await load()
+    },
+  })
+}
+
+const groupColumns: DataTableColumns<Group> = [
+  { title: 'Nama', key: 'name', width: 180 },
+  {
+    title: 'Anggota',
+    key: 'members',
+    render: (row) =>
+      row.members.length === 0
+        ? '—'
+        : h(NSpace, null, {
+            default: () =>
+              row.members.map((m) =>
+                h(
+                  NTag,
+                  {
+                    size: 'small',
+                    closable: true,
+                    onClose: () => void removeMember(row, m),
+                  },
+                  { default: () => m.username },
+                ),
+              ),
+          }),
+  },
+  {
+    title: 'Aksi',
+    key: 'actions',
+    width: 120,
+    render: (row) =>
+      h(NButton, { size: 'tiny', type: 'error', onClick: () => confirmDeleteGroup(row) }, { default: () => 'Hapus group' }),
+  },
+]
+
+async function createGroup() {
+  error.value = ''
+  try {
+    await api.createGroup(groupForm.name.trim())
+    message.success('Group dibuat')
+    groupForm.name = ''
+    await load()
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : 'Gagal membuat group'
+  }
+}
+
+async function addMember() {
+  if (memberForm.group_id == null || memberForm.user_id == null) return
+  error.value = ''
+  try {
+    await api.addGroupMember(memberForm.group_id, memberForm.user_id)
+    message.success('Anggota ditambahkan')
+    await load()
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : 'Gagal menambah anggota'
+  }
+}
+
+async function removeMember(group: Group, user: ApiUser) {
+  try {
+    await api.removeGroupMember(group.id, user.id)
+    message.success(`${user.username} dikeluarkan dari ${group.name}`)
+    await load()
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : 'Gagal mengeluarkan anggota'
+  }
+}
+
+function confirmDeleteGroup(row: Group) {
+  dialog.warning({
+    title: 'Hapus group',
+    content: `Hapus group "${row.name}" beserta semua grant ACL-nya?`,
+    positiveText: 'Hapus',
+    negativeText: 'Batal',
+    onPositiveClick: async () => {
+      await api.deleteGroup(row.id)
+      message.success('Group terhapus')
       await load()
     },
   })
@@ -300,10 +391,25 @@ onMounted(() => void load())
 
     <n-card title="ACL Per-Path (grant tambahan di luar role global)" style="margin-top: 16px">
       <n-form inline style="margin-bottom: 12px" @submit.prevent="createACL">
-        <n-form-item label="User">
+        <n-form-item label="Subject">
+          <n-select
+            v-model:value="aclForm.subject_type"
+            :options="[
+              { label: 'user', value: 'user' },
+              { label: 'group', value: 'group' },
+            ]"
+            style="width: 110px"
+            @update:value="aclForm.subject_id = null"
+          />
+        </n-form-item>
+        <n-form-item label="Pemilik">
           <n-select
             v-model:value="aclForm.subject_id"
-            :options="users.map((u) => ({ label: u.username, value: u.id }))"
+            :options="
+              aclForm.subject_type === 'group'
+                ? groups.map((g) => ({ label: g.name, value: g.id }))
+                : users.map((u) => ({ label: u.username, value: u.id }))
+            "
             style="width: 180px"
           />
         </n-form-item>
@@ -317,7 +423,31 @@ onMounted(() => void load())
       <n-text depth="3" style="display: block; margin-top: 10px; font-size: 12px">
         Grant berlaku untuk path itu dan semua turunannya (cth. <code>/vms/100</code> hanya VM 100;
         <code>/vms</code> semua VM; <code>/</code> semua). Privilege yang berlaku adalah milik role pada grant —
-        cth. grant <i>operator</i> tidak memberi VM.Delete. Subject group menyusul.
+        cth. grant <i>operator</i> tidak memberi VM.Delete.
+      </n-text>
+    </n-card>
+
+    <n-card title="Groups" style="margin-top: 16px">
+      <n-form inline style="margin-bottom: 12px" @submit.prevent="createGroup">
+        <n-form-item label="Nama group baru"><n-input v-model:value="groupForm.name" placeholder="ops" /></n-form-item>
+        <n-button type="primary" attr-type="submit" :disabled="!groupForm.name.trim()">Buat Group</n-button>
+      </n-form>
+      <n-form inline style="margin-bottom: 12px" @submit.prevent="addMember">
+        <n-form-item label="Group">
+          <n-select v-model:value="memberForm.group_id" :options="groups.map((g) => ({ label: g.name, value: g.id }))" style="width: 180px" />
+        </n-form-item>
+        <n-form-item label="User">
+          <n-select v-model:value="memberForm.user_id" :options="users.map((u) => ({ label: u.username, value: u.id }))" style="width: 180px" />
+        </n-form-item>
+        <n-button type="primary" attr-type="submit" :disabled="memberForm.group_id == null || memberForm.user_id == null">
+          Tambah Anggota
+        </n-button>
+      </n-form>
+      <n-data-table :columns="groupColumns" :data="groups" :row-key="(row: Group) => row.id" size="small" />
+      <n-empty v-if="groups.length === 0" description="Belum ada group" style="padding: 20px 0" />
+      <n-text depth="3" style="display: block; margin-top: 10px; font-size: 12px">
+        Grant ACL bertipe group berlaku untuk semua anggotanya saat ini. Menghapus group otomatis menghapus grant-nya;
+        arsip/VM/user anggota tidak ikut terhapus.
       </n-text>
     </n-card>
   </AppLayout>

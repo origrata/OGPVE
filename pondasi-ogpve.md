@@ -422,8 +422,9 @@ Meniru pola Proxmox yang terbukti:
   (operasi VM), `Viewer` (baca), dst. Privilege granular: `VM.Allocate`, `VM.PowerMgmt`,
   `VM.Snapshot`, `Datastore.AllocateSpace`, `Sys.Audit`, dsb.
   **Status implementasi**: RBAC role-global per-endpoint + manajemen user + audit log (M12),
-  ditambah grant ACL per-path per-user (M12 lanjutan: path seperti `/vms/100` atau `/`
-  dengan role tertentu; subject group menyusul). Pemeriksaan selalu lewat satu titik
+  ditambah grant ACL per-path untuk subject user **dan group** (M12 lanjutan: path seperti
+  `/vms/100` atau `/` dengan role tertentu; keanggotaan group bisa diubah admin sewaktu-waktu
+  dan langsung berlaku). Pemeriksaan selalu lewat satu titik
   `authz.EffectiveHas(roleGlobal, grants, privilege, objectPath)`.
 - **Transport**: HTTPS wajib untuk non-localhost; agent↔API token/mTLS. CORS ketat di production.
 - **Audit log** untuk login, perubahan ACL, operasi VM/storage, backup/restore.
@@ -573,7 +574,7 @@ login console → restart dari panel → backup → restore ke VM baru, semua te
 
 ### Fase 2 — Kematangan single-node
 LXC (M8: spike+ADR-0001, driver CLI `lxc` deb, create/destroy/live-start sebagai task + console PTY — start terverifikasi gagal-di-host-dev karena kebijakan AppArmor kernel, teruji create/destroy; boot aktual menunggu node Ubuntu 26.04), template & clone (VM sudah M6a), UEFI/OVMF (sudah M5), ZFS, guest-agent (M10: kanal virtio-serial + QGA langsung via socket, IP/hostname/OS guest ter-cache & tampil di UI, teruji live), penjadwalan backup (sudah M9),
-RBAC role-based + audit log (sudah M12: privilege granular per endpoint, role administrator/operator/viewer, manajemen user, audit login & mutasi termasuk penolakan 403; ACL per-objek per-path untuk subject user sudah di atas titik `authz.EffectiveHas`, subject group menyusul), firewall dasar per-VM (M14: tap deterministik `tapv<vmid>i<idx>` bila agent ber-CAP_NET_ADMIN + bridge ada, rantai iptables `OGPF<vmid>` default-drop inbound; mode helper/user tanpa tap bernama pasti melewatkan penerapan dengan peringatan), MFA opt-in khusus administrator (sudah M13: tidak default; enroll/confirm/disable hanya User.Modify untuk admin/user, login dua langkah + recovery code), notifikasi webhook (M15: hook per-event task.completed/task.failed/backup.completed/backup.failed dengan HMAC opsional, dispatcher claim task selesai anti-duplikat, riwayat delivery tercatat).
+RBAC role-based + audit log (sudah M12: privilege granular per endpoint, role administrator/operator/viewer, manajemen user, audit login & mutasi termasuk penolakan 403; ACL per-objek per-path untuk subject user dan group sudah di atas titik `authz.EffectiveHas`), firewall dasar per-VM (M14: tap deterministik `tapv<vmid>i<idx>` bila agent ber-CAP_NET_ADMIN + bridge ada, rantai iptables `OGPF<vmid>` default-drop inbound; mode helper/user tanpa tap bernama pasti melewatkan penerapan dengan peringatan), MFA opt-in khusus administrator (sudah M13: tidak default; enroll/confirm/disable hanya User.Modify untuk admin/user, login dua langkah + recovery code), notifikasi webhook (M15: hook per-event task.completed/task.failed/backup.completed/backup.failed dengan HMAC opsional, dispatcher claim task selesai anti-duplikat, riwayat delivery tercatat).
 
 ### Fase 3 — Cluster
 PostgreSQL, join node, storage bersama (NFS/iSCSI), migrasi live, reordering VMID global,
