@@ -168,6 +168,14 @@ export const api = {
     }),
   deleteSchedule: (vmid: number, scheduleId: number) =>
     request<{ status: string }>(`/api/v1/vms/${vmid}/schedules/${scheduleId}`, { method: 'DELETE' }),
+  listUsers: () => request<{ users: ApiUser[] }>('/api/v1/users'),
+  createUser: (input: { username: string; password: string; role: string }) =>
+    request<ApiUser>('/api/v1/users', { method: 'POST', body: JSON.stringify(input) }),
+  updateUser: (id: number, input: { role?: string; password?: string }) =>
+    request<ApiUser>(`/api/v1/users/${id}`, { method: 'PUT', body: JSON.stringify(input) }),
+  deleteUser: (id: number) => request<{ status: string }>(`/api/v1/users/${id}`, { method: 'DELETE' }),
+  listAudit: (limit = 200) =>
+    request<{ audit: AuditEntry[] }>(`/api/v1/audit?limit=${limit}`),
   vmGuestInfo: (vmid: number) =>
     request<{
       vmid: number
@@ -199,6 +207,17 @@ export const api = {
   ) => request<Task>(`/api/v1/containers/${ctid}/actions/${action}`, { method: 'POST' }),
   destroyContainer: (ctid: number) =>
     request<Task>(`/api/v1/containers/${ctid}`, { method: 'DELETE' }),
+}
+
+export interface AuditEntry {
+  id: number
+  user_id?: number | null
+  username: string
+  action: string
+  target: string
+  result: string
+  ip: string
+  created_at: string
 }
 
 export interface Container {

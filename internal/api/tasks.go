@@ -11,6 +11,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"ogpve/internal/authz"
 	"ogpve/internal/db"
 	"ogpve/internal/task"
 )
@@ -97,6 +98,29 @@ type apiError struct {
 	message string
 }
 
+// privilegeForTaskType memetakan tipe task generik ke privilege yang dibutuhkan
+// (endpoint khusus per-VM/container sudah diproteksi di routing; ini untuk POST /tasks).
+func privilegeForTaskType(taskType string) authz.Privilege {
+	switch taskType {
+	case "node.inventory.refresh":
+		return authz.PrivVMPowerMgmt
+	case "vm.clone":
+		return authz.PrivVMClone
+	case "vm.snapshot.create", "vm.snapshot.delete":
+		return authz.PrivVMSnapshot
+	case "vm.snapshot.rollback":
+		return authz.PrivVMSnapshotRollback
+	case "vm.backup", "vm.restore":
+		return authz.PrivVMBackup
+	case "ct.create":
+		return authz.PrivVMAllocate
+	case "ct.destroy":
+		return authz.PrivVMDelete
+	default: // vm.start/stop/shutdown/reset/suspend/resume, ct.start/stop/...
+		return authz.PrivVMPowerMgmt
+	}
+}
+
 // handleCreateTask: POST /api/v1/tasks {type, params?} -> 202 task.
 func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 	var req createTaskRequest
@@ -109,6 +133,12 @@ func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 	if !allowedTaskTypes[req.Type] {
 		writeError(w, http.StatusBadRequest, "unknown_task_type", "tipe task tidak dikenal atau tidak diizinkan")
 		return
+	}
+	if priv := privilegeForTaskType(req.Type); priv != "" {
+		if user := currentUser(r); user == nil || !authz.Has(user.Role, priv) {
+			writeError(w, http.StatusForbidden, "forbidden", "role tidak memiliki privilege "+string(priv)+" untuk tipe task "+req.Type)
+			return
+		}
 	}
 	resourceKey := ""
 	if req.Type == "node.inventory.refresh" {

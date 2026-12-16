@@ -92,3 +92,64 @@ func (s *Store) DeleteSession(ctx context.Context, tokenHash string) error {
 	_, err := s.DB.ExecContext(ctx, `DELETE FROM sessions WHERE token_hash = ?`, tokenHash)
 	return err
 }
+
+// ListUsers memuat semua user (termasuk hash internal; API wajib memakai ToPublic).
+func (s *Store) ListUsers(ctx context.Context) ([]UserRecord, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT `+userColumns+` FROM users ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []UserRecord{}
+	for rows.Next() {
+		u, err := scanUser(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, u)
+	}
+	return out, rows.Err()
+}
+
+// CountUsersByRole menghitung user pada satu role (untuk guard admin terakhir).
+func (s *Store) CountUsersByRole(ctx context.Context, role string) (int, error) {
+	var n int
+	err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM users WHERE role = ?`, role).Scan(&n)
+	return n, err
+}
+
+// UpdateUserRole mengubah role user.
+func (s *Store) UpdateUserRole(ctx context.Context, id int64, role string) error {
+	res, err := s.DB.ExecContext(ctx, `UPDATE users SET role = ?, updated_at = datetime('now') WHERE id = ?`, role, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// UpdateUserPasswordHash mengganti hash kata sandi user.
+func (s *Store) UpdateUserPasswordHash(ctx context.Context, id int64, hash string) error {
+	res, err := s.DB.ExecContext(ctx, `UPDATE users SET password_hash = ?, updated_at = datetime('now') WHERE id = ?`, hash, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// DeleteUser menghapus user (sesi ikut terhapus via FK cascade).
+func (s *Store) DeleteUser(ctx context.Context, id int64) error {
+	res, err := s.DB.ExecContext(ctx, `DELETE FROM users WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}

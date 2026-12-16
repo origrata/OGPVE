@@ -7,6 +7,8 @@ import VMsView from '../views/VMsView.vue'
 import ConsoleView from '../views/ConsoleView.vue'
 import ContainersView from '../views/ContainersView.vue'
 import ContainerConsoleView from '../views/ContainerConsoleView.vue'
+import UsersView from '../views/UsersView.vue'
+import AuditView from '../views/AuditView.vue'
 import { useAuthStore } from '../stores/auth'
 
 const router = createRouter({
@@ -20,6 +22,8 @@ const router = createRouter({
     { path: '/vms/:vmid/console', name: 'vm-console', component: ConsoleView },
     { path: '/containers', name: 'containers', component: ContainersView },
     { path: '/containers/:ctid/console', name: 'ct-console', component: ContainerConsoleView },
+    { path: '/users', name: 'users', component: UsersView },
+    { path: '/audit', name: 'audit', component: AuditView },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
 })
