@@ -10,9 +10,10 @@ Dokumen utama:
 
 ## Status
 
-Fase 0/M0–M1 selesai: skeleton dua binary, SQLite+migrasi, agent info node read-only
+Fase 0/M0–M2 selesai: skeleton dua binary, SQLite+migrasi, agent info node read-only
 (CPU/RAM/disk/uptime, cek `/dev/kvm`, deteksi OS, versi paket scope CVE), API yang
-mengambil info itu dari agent. Vue/login (M2) dan lifecycle VM (M5) menyusul.
+mengambil info itu dari agent, **login admin (Argon2id + cookie sesi)**, dan **frontend
+Vue 3 ter-embed** (login + dashboard node). Lifecycle VM (M5) menyusul.
 
 ## Menjalankan di mesin dev
 
@@ -26,14 +27,22 @@ tanpanya, hanya melapor tidak tersedia).
 > pada 1.27.0 melaporkan 15 vuln stdlib yang terjangkau kode OGPVE; pada 1.27.5 bersih.
 
 ```bash
-make build          # bin/ogpve-api + bin/ogpve-agent (UI dilewati sampai M2)
-make test           # go test + uji diri pelacak CVE
+make build          # UI Vue -> bin/ogpve-api (ter-embed) + bin/ogpve-agent
+make test           # go test + uji diri pelacak CVE + typecheck Vue
 make run-agent &    # terminal 1: agent di 127.0.0.1:8081
-make run-api        # terminal 2: API di 127.0.0.1:8080 (db: data/ogpve.db)
+OGPVE_ADMIN_PASSWORD='ganti-sandi-ini' make run-api   # terminal 2: API di 127.0.0.1:8080
 
 curl -s localhost:8080/health
-curl -s localhost:8080/api/v1/nodes/local/info | jq .
+curl -s localhost:8080/                  # halaman Vue (login)
+curl -s -X POST -H 'Content-Type: application/json' \
+  -d '{"username":"admin","password":"ganti-sandi-ini"}' -c /tmp/cookies.txt \
+  localhost:8080/api/v1/auth/login
+curl -s -b /tmp/cookies.txt localhost:8080/api/v1/nodes/local/info | jq .
 ```
+
+Login pertama: bila `OGPVE_ADMIN_PASSWORD` tidak di-set dan belum ada user, API membuat
+admin dengan password acak yang **dicetak sekali di log startup** (ganti segera).
+Endpoint `/api/v1/nodes/*` kini wajib sesi login; `/` menyajikan SPA Vue.
 
 Konfigurasi lewat flag CLI atau env `OGPVE_API_LISTEN`, `OGPVE_DB_PATH`,
 `OGPVE_AGENT_URL`, `OGPVE_AGENT_LISTEN`, `OGPVE_CVE_SCOPE`, `OGPVE_DISK_PATH`

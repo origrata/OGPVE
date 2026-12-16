@@ -1,0 +1,23 @@
+import { fileURLToPath } from 'node:url'
+import path from 'node:path'
+import { defineConfig } from 'vite'
+import vue from '@vitejs/plugin-vue'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+
+// Hasil build ditulis ke internal/webui/dist agar ter-embed ke binary ogpve-api.
+export default defineConfig({
+  plugins: [vue()],
+  server: {
+    port: 5173,
+    proxy: {
+      '/api': 'http://127.0.0.1:8080',
+      '/health': 'http://127.0.0.1:8080',
+      '/ready': 'http://127.0.0.1:8080',
+    },
+  },
+  build: {
+    outDir: path.resolve(here, '../internal/webui/dist'),
+    emptyOutDir: false,
+  },
+})

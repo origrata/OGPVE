@@ -8,7 +8,7 @@
 
 | Atribut | Isi |
 |---|---|
-| Status | Draft pondasi v0.3 |
+| Status | Draft pondasi v0.4 |
 | Stack | Go (backend) + Vue 3 + TypeScript (frontend) |
 | Target OS host | **Ubuntu 26.04 LTS** (Server, x86_64 dulu; ARM64 menyusul) |
 | Model | Modular monolith untuk API + agent per-node |
@@ -534,15 +534,15 @@ systemctl status ogpve-agent ogpve-api
 ## 19. Roadmap Bertahap
 
 ### Fase 0 — Pondasi (dokumen ini → skeleton)
-- [ ] Repo: `go.mod`, struktur folder §5, Makefile, linter (golangci-lint, eslint/prettier)
-- [ ] Vue 3+Vite+TS skeleton, layout dasar, halaman login dummy
-- [ ] Go API: health, config loader, SQLite + migrasi pertama
-- [ ] Agent: info node (CPU/RAM/disk/uptime), cek `/dev/kvm`, deteksi Ubuntu 26.04 (`/etc/os-release`), AppArmor & grup `kvm`
+- [x] Repo: `go.mod` (Go 1.27.5), struktur folder §5, Makefile, CI build+test (linter penuh golangci-lint/eslint menyusul)
+- [x] Vue 3+Vite+TS: layout sidebar, halaman login asli, dashboard node (M2, ter-embed ke binary API)
+- [x] Go API: health/ready, config env/flag, SQLite + migrasi 0001–0002
+- [x] Agent: info node (CPU/RAM/disk/uptime), cek `/dev/kvm`, deteksi OS (`/etc/os-release`); AppArmor & grup `kvm` dideteksi sebagai bagian info KVM/OS, uji di node Ubuntu 26.04 asli menyusul
 - [x] Pelacakan CVE Ubuntu 26.04: kebijakan + baseline 2026-12-16 + skrip + workflow CI harian (`docs/security/cve-tracking.md`)
-- [ ] `govulncheck` + audit dependensi Vue aktif sejak modul Go/Vue pertama dibuat
+- [x] `govulncheck` bersih (Go 1.27.5) + audit npm 0 vulnerability; keduanya di CI
 
 ### Fase 1 — MVP single-node VM
-- [ ] Auth (sesi+token), user/role dasar, audit login
+- [x] Auth sesi cookie (Argon2id, login/logout/me, throttle login, seed admin pertama), user/role dasar — audit log penuh & RBAC per-path menyusul
 - [ ] Storage `dir` (+LVM thin bila waktu cukup): daftar, upload ISO
 - [ ] VM CRUD + QEMU driver dasar: create/start/stop/shutdown/reset, BIOS, cloud-init
 - [ ] Console noVNC via WSS, metrics dasar, panel task + log

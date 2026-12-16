@@ -12,8 +12,10 @@ import (
 	"time"
 
 	"ogpve/internal/api"
+	"ogpve/internal/auth"
 	"ogpve/internal/config"
 	"ogpve/internal/db"
+	"ogpve/internal/webui"
 )
 
 func main() {
@@ -21,6 +23,8 @@ func main() {
 	listen := flag.String("listen", defaults.Listen, "alamat dengar HTTP API (env OGPVE_API_LISTEN)")
 	dbPath := flag.String("db", defaults.DBPath, "path file SQLite (env OGPVE_DB_PATH)")
 	agentURL := flag.String("agent-url", defaults.AgentURL, "URL agent node lokal (env OGPVE_AGENT_URL)")
+	adminUser := flag.String("admin-user", envOr("OGPVE_ADMIN_USERNAME", "admin"), "username admin pertama (env OGPVE_ADMIN_USERNAME)")
+	adminPassword := flag.String("admin-password", os.Getenv("OGPVE_ADMIN_PASSWORD"), "password admin pertama; kosong = digenerate acak dan dicetak sekali di log (env OGPVE_ADMIN_PASSWORD)")
 	flag.Parse()
 
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
@@ -32,9 +36,14 @@ func main() {
 	}
 	defer store.Close()
 
+	if err := seedAdmin(context.Background(), store, *adminUser, *adminPassword, logger); err != nil {
+		logger.Error("seed admin gagal", "error", err)
+		os.Exit(1)
+	}
+
 	server := &http.Server{
 		Addr:              *listen,
-		Handler:           api.NewServer(store, *agentURL, logger).Handler(),
+		Handler:           api.NewServer(store, *agentURL, logger, webui.Root()).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -51,4 +60,29 @@ func main() {
 		logger.Error("api berhenti", "error", err)
 		os.Exit(1)
 	}
+}
+
+func envOr(key, def string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return def
+}
+
+// seedAdmin membuat admin pertama bila belum ada user. Password acak (bila tidak
+// diberikan lewat env/flag) dicetak sekali di log — itu satu-satunya jalur melihatnya.
+func seedAdmin(ctx context.Context, store *db.Store, username, password string, logger *slog.Logger) error {
+	created, generated, err := auth.SeedAdmin(ctx, store, username, password)
+	if err != nil {
+		return err
+	}
+	if created {
+		if generated != "" {
+			logger.Warn("admin awal dibuat dengan password acak — catat lalu ganti segera",
+				"username", username, "password", generated)
+		} else {
+			logger.Info("admin awal dibuat dari env/flag", "username", username)
+		}
+	}
+	return nil
 }

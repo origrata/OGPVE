@@ -4,6 +4,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"time"
@@ -21,14 +22,20 @@ type Server struct {
 	agent    *agent.Client
 	agentURL string
 	logger   *slog.Logger
+	limiter  *loginLimiter
+	webFS    fs.FS // filesystem hasil build Vue (internal/webui/dist); boleh nil -> root JSON
 }
 
-// NewServer membuat Server; db boleh nil hanya untuk test handler non-DB.
-func NewServer(store *db.Store, agentURL string, logger *slog.Logger) *Server {
+// NewServer membuat Server; db boleh nil hanya untuk test handler non-DB,
+// webFS boleh nil (root menyajikan JSON info, bukan SPA).
+func NewServer(store *db.Store, agentURL string, logger *slog.Logger, webFS fs.FS) *Server {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &Server{db: store, agent: agent.NewClient(agentURL), agentURL: agentURL, logger: logger}
+	return &Server{
+		db: store, agent: agent.NewClient(agentURL), agentURL: agentURL,
+		logger: logger, limiter: newLoginLimiter(), webFS: webFS,
+	}
 }
 
 // Handler merakit routing. Pola "GET /path" adalah sintaks ServeMux modern Go.
@@ -39,11 +46,18 @@ func (s *Server) Handler() http.Handler {
 		writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "component": "ogpve-api", "version": Version})
 	})
 	mux.HandleFunc("GET /ready", s.handleReady)
-	mux.HandleFunc("GET /api/v1/nodes/local/info", s.handleLocalNodeInfo)
+	mux.HandleFunc("POST /api/v1/auth/login", s.handleLogin)
+	mux.HandleFunc("POST /api/v1/auth/logout", s.requireAuth(s.handleLogout))
+	mux.HandleFunc("GET /api/v1/auth/me", s.requireAuth(s.handleMe))
+	mux.HandleFunc("GET /api/v1/nodes/local/info", s.requireAuth(s.handleLocalNodeInfo))
 	return s.withLogging(mux)
 }
 
 func (s *Server) handleRoot(w http.ResponseWriter, r *http.Request) {
+	// Bila frontend Vue ter-embed, sajikan SPA untuk semua rute non-API.
+	if s.webFS != nil && s.serveStatic(w, r) {
+		return
+	}
 	if r.URL.Path != "/" {
 		writeError(w, http.StatusNotFound, "not_found", "rute tidak ada")
 		return

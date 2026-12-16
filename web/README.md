@@ -1,7 +1,14 @@
-# web/ — Frontend Vue 3 (tahap M2)
+# web/ — Frontend Vue 3 OGPVE (M2)
 
-Belum dibangun. Di Fase M0/M1 ini folder hanya penanda struktur.
+Stack: Vue 3 + Vite + TypeScript + Pinia + Vue Router + Naive UI (tema gelap).
+Hasil `npm run build` ditulis ke `../internal/webui/dist` dan ter-embed ke binary
+`ogpve-api` — satu berkas untuk deploy. Artefak build diabaikan git (selain `.gitkeep`).
 
-Rencana (lihat `../pondasi-ogpve.md` §4.2 & §15): Vue 3 + Vite + TypeScript + Pinia +
-Vue Router + Naive UI + ECharts; hasil build di-embed ke binary `ogpve-api` (`go:embed`).
-`make build-ui` otomatis melewati folder ini selama `package.json` belum ada.
+```bash
+npm install$   # sekali (atau npm ci bila package-lock.json ada)
+npm run dev    # Vite 5173 + proxy /api ke API dev 127.0.0.1:8080 (HMR)
+npm run build  # typecheck + build ke internal/webui/dist
+```
+
+Dari root repo, `make build` menjalankan build-ui lalu build-go (urutan penting:
+binary meng-embed hasil UI). `make run-api` melakukan hal yang sama.
