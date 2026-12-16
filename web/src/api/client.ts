@@ -198,6 +198,17 @@ export const api = {
   updateUser: (id: number, input: { role?: string; password?: string }) =>
     request<ApiUser>(`/api/v1/users/${id}`, { method: 'PUT', body: JSON.stringify(input) }),
   deleteUser: (id: number) => request<{ status: string }>(`/api/v1/users/${id}`, { method: 'DELETE' }),
+  listTokens: (userId: number) => request<{ tokens: APIToken[] }>(`/api/v1/users/${userId}/tokens`),
+  createToken: (userId: number, name: string, expiresInDays?: number) =>
+    request<{ id: number; token: string; name: string; expires_at?: string | null }>(
+      `/api/v1/users/${userId}/tokens`,
+      {
+        method: 'POST',
+        body: JSON.stringify(expiresInDays ? { name, expires_in_days: expiresInDays } : { name }),
+      },
+    ),
+  deleteToken: (userId: number, tokenId: number) =>
+    request<{ status: string }>(`/api/v1/users/${userId}/tokens/${tokenId}`, { method: 'DELETE' }),
   listACL: () => request<{ acl: ACLGrant[] }>('/api/v1/acl'),
   createACL: (input: { subject_id: number; path: string; role: string }) =>
     request<ACLGrant>('/api/v1/acl', { method: 'POST', body: JSON.stringify({ subject_type: 'user', ...input }) }),
@@ -244,6 +255,15 @@ export interface ACLGrant {
   username?: string
   path: string
   role: string
+  created_at: string
+}
+
+export interface APIToken {
+  id: number
+  user_id: number
+  name: string
+  last_used_at?: string | null
+  expires_at?: string | null
   created_at: string
 }
 

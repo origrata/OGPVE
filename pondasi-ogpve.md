@@ -402,7 +402,9 @@ enkripsi disk: fase lanjutan.
 Meniru pola Proxmox yang terbukti:
 
 - **Autentikasi**: username+password (hash Argon2id), sesi/token expiry, rate-limit login,
-  audit login & semua mutasi terproteksi (termasuk penolakan 403).
+  API token per-user (`ogpve_…`, hash SHA-256 di DB, tampil sekali, bisa kedaluwarsa/dicabut,
+  header `Authorization: Bearer` tunduk RBAC yang sama), audit login & semua mutasi terproteksi
+  (termasuk penolakan 403).
 - **MFA opt-in (M13, keputusan produk)**: **tidak aktif secara default untuk user mana pun**.
   Hanya administrator (`User.Modify`) yang boleh mengaktifkan/nonaktifkan MFA — untuk
   dirinya sendiri maupun user lain; user biasa tidak bisa enroll/disable sendiri.

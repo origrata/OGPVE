@@ -63,6 +63,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/users", s.requirePrivilege(authz.PrivUserModify, s.handleCreateUser))
 	mux.HandleFunc("PUT /api/v1/users/{id}", s.requirePrivilege(authz.PrivUserModify, s.handleUpdateUser))
 	mux.HandleFunc("DELETE /api/v1/users/{id}", s.requirePrivilege(authz.PrivUserModify, s.handleDeleteUser))
+	// Token API milik user: pemilik akun atau administrator (diperiksa di handler).
+	mux.HandleFunc("GET /api/v1/users/{id}/tokens", s.requireAuth(s.handleListAPITokens))
+	mux.HandleFunc("POST /api/v1/users/{id}/tokens", s.requireAuth(s.handleCreateAPIToken))
+	mux.HandleFunc("DELETE /api/v1/users/{id}/tokens/{tokenId}", s.requireAuth(s.handleDeleteAPIToken))
 	mux.HandleFunc("GET /api/v1/audit", s.requirePrivilege(authz.PrivSysAudit, s.handleListAudit))
 	mux.HandleFunc("GET /api/v1/acl", s.requirePrivilege(authz.PrivUserModify, s.handleListACL))
 	mux.HandleFunc("POST /api/v1/acl", s.requirePrivilege(authz.PrivUserModify, s.handleCreateACL))

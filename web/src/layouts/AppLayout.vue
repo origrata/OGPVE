@@ -14,6 +14,7 @@ const activeKey = computed(() => {
   if (route.path.startsWith('/storages')) return '/storages'
   if (route.path.startsWith('/users')) return '/users'
   if (route.path.startsWith('/audit')) return '/audit'
+  if (route.path.startsWith('/tokens')) return '/tokens'
   return '/'
 })
 const pageTitle = computed(() => {
@@ -23,6 +24,7 @@ const pageTitle = computed(() => {
   if (route.path.startsWith('/storages')) return 'Storage'
   if (route.path.startsWith('/users')) return 'Users & Roles'
   if (route.path.startsWith('/audit')) return 'Audit Log'
+  if (route.path.startsWith('/tokens')) return 'API Token Saya'
   return 'Dashboard'
 })
 
@@ -35,6 +37,7 @@ const menuOptions: MenuOption[] = [
   { label: 'Containers', key: '/containers' },
   { label: 'Network — segera', key: 'network', disabled: true },
   { label: 'Audit Log', key: '/audit' },
+  { label: 'API Token Saya', key: '/tokens' },
   // Menu Users hanya untuk administrator (backend tetap menegakkan User.Modify).
   ...(auth.user?.role === 'administrator' ? [{ label: 'Users & Roles', key: '/users' } as MenuOption] : []),
   { label: 'Security / CVE — segera', key: 'security', disabled: true },

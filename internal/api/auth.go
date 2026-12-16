@@ -170,11 +170,48 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"user": user.ToPublic()})
 }
 
-// authenticate memeriksa cookie sesi; menulis respons error dan false bila gagal.
+// authenticate memeriksa token Bearer (otomasi) atau cookie sesi (browser);
+// menulis respons error dan false bila gagal. Header Authorization yang ada
+// tapi tidak valid selalu gagal — tidak diam-diam jatuh ke cookie.
 func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) (db.UserRecord, bool) {
 	if s.db == nil {
 		writeError(w, http.StatusServiceUnavailable, "db_unavailable", "database tidak tersedia")
 		return db.UserRecord{}, false
+	}
+	if header := r.Header.Get("Authorization"); header != "" {
+		parts := strings.Fields(header)
+		if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
+			writeError(w, http.StatusUnauthorized, "invalid_token", "header Authorization tidak valid")
+			return db.UserRecord{}, false
+		}
+		tokenHash := auth.HashToken(parts[1])
+		rec, err := s.db.GetAPITokenByHash(r.Context(), tokenHash)
+		if err != nil {
+			writeError(w, http.StatusUnauthorized, "invalid_token", "token API tidak valid")
+			return db.UserRecord{}, false
+		}
+		if rec.ExpiresAt != nil {
+			if exp, perr := time.Parse(time.RFC3339, *rec.ExpiresAt); perr == nil && time.Now().After(exp) {
+				writeError(w, http.StatusUnauthorized, "token_expired", "token API sudah kedaluwarsa")
+				return db.UserRecord{}, false
+			}
+		}
+		user, err := s.db.UserByID(r.Context(), rec.UserID)
+		if err != nil {
+			writeError(w, http.StatusUnauthorized, "invalid_token", "pemilik token tidak ditemukan")
+			return db.UserRecord{}, false
+		}
+		// sentuh last_used_at secara ter-throttle (maks 1x per 5 menit per token)
+		shouldTouch := rec.LastUsedAt == nil
+		if !shouldTouch {
+			if last, perr := time.Parse("2006-01-02 15:04:05", *rec.LastUsedAt); perr == nil && time.Since(last) > 5*time.Minute {
+				shouldTouch = true
+			}
+		}
+		if shouldTouch {
+			_ = s.db.TouchAPIToken(r.Context(), rec.ID)
+		}
+		return user, true
 	}
 	cookie, err := r.Cookie(SessionCookie)
 	if err != nil || cookie.Value == "" {
