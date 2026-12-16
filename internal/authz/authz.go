@@ -6,6 +6,8 @@
 // konstruksi yang sama (Has() adalah satu-satunya titik pemeriksaan).
 package authz
 
+import "strings"
+
 // Privilege adalah satu izin granular.
 type Privilege string
 
@@ -76,6 +78,55 @@ func ValidRole(role string) bool {
 func Has(role string, priv Privilege) bool {
 	for _, p := range Roles[role] {
 		if p == "*" || p == priv {
+			return true
+		}
+	}
+	return false
+}
+
+// Grant adalah satu entri ACL: role berlaku pada path (dan semua turunannya).
+type Grant struct {
+	Path string
+	Role string
+}
+
+// PathMatches melaporkan apakah grantPath berlaku untuk objectPath:
+// "/" berlaku untuk semua; selain itu sama persis atau prefix path + "/".
+func PathMatches(grantPath, objectPath string) bool {
+	if grantPath == "/" {
+		return true
+	}
+	return objectPath == grantPath || strings.HasPrefix(objectPath, grantPath+"/")
+}
+
+// ValidACLPath memvalidasi format path ACL: diawali "/", tanpa "//",
+// tanpa trailing slash (kecuali root), hanya [A-Za-z0-9/_-].
+func ValidACLPath(p string) bool {
+	if p == "" || len(p) > 128 || !strings.HasPrefix(p, "/") {
+		return false
+	}
+	if p != "/" && strings.HasSuffix(p, "/") {
+		return false
+	}
+	if strings.Contains(p, "//") {
+		return false
+	}
+	for _, r := range p {
+		if !(r == '/' || r == '-' || r == '_' || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')) {
+			return false
+		}
+	}
+	return true
+}
+
+// EffectiveHas memeriksa privilege efektif: role global user ATAU role dari
+// grant ACL yang path-nya cocok dengan objectPath request.
+func EffectiveHas(globalRole string, grants []Grant, priv Privilege, objectPath string) bool {
+	if Has(globalRole, priv) {
+		return true
+	}
+	for _, g := range grants {
+		if PathMatches(g.Path, objectPath) && Has(g.Role, priv) {
 			return true
 		}
 	}

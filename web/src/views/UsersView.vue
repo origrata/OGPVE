@@ -16,7 +16,7 @@ import {
   type DataTableColumns,
 } from 'naive-ui'
 import AppLayout from '../layouts/AppLayout.vue'
-import { api, type ApiUser } from '../api/client'
+import { api, type ACLGrant, type ApiUser } from '../api/client'
 import { useAuthStore } from '../stores/auth'
 import QRCode from 'qrcode'
 
@@ -28,6 +28,8 @@ const users = ref<ApiUser[]>([])
 const loading = ref(false)
 const error = ref('')
 const form = reactive({ username: '', password: '', role: 'viewer' })
+const acls = ref<ACLGrant[]>([])
+const aclForm = reactive({ subject_id: null as number | null, path: '/vms/100', role: 'operator' })
 
 const roleOptions = [
   { label: 'viewer (baca saja)', value: 'viewer' },
@@ -90,6 +92,8 @@ async function load() {
   try {
     const { users: list } = await api.listUsers()
     users.value = list
+    const { acl } = await api.listACL()
+    acls.value = acl
   } catch (e) {
     error.value = e instanceof Error ? e.message : 'Gagal memuat user'
   } finally {
@@ -229,6 +233,49 @@ function confirmDisableMFA(row: ApiUser) {
   })
 }
 
+const aclColumns: DataTableColumns<ACLGrant> = [
+  { title: 'User', key: 'username', width: 160, render: (row) => row.username || `#${row.subject_id}` },
+  { title: 'Path', key: 'path' },
+  { title: 'Role pada path', key: 'role', width: 150 },
+  {
+    title: 'Aksi',
+    key: 'actions',
+    width: 100,
+    render: (row) =>
+      h(NButton, { size: 'tiny', type: 'error', onClick: () => confirmDeleteACL(row) }, { default: () => 'Hapus' }),
+  },
+]
+
+async function createACL() {
+  if (aclForm.subject_id == null) return
+  error.value = ''
+  try {
+    await api.createACL({
+      subject_id: aclForm.subject_id,
+      path: aclForm.path.trim(),
+      role: aclForm.role,
+    })
+    message.success('Grant ACL dibuat')
+    await load()
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : 'Gagal membuat grant ACL'
+  }
+}
+
+function confirmDeleteACL(row: ACLGrant) {
+  dialog.warning({
+    title: 'Hapus grant ACL',
+    content: `Hapus grant ${row.role} pada ${row.path} untuk ${row.username || row.subject_id}?`,
+    positiveText: 'Hapus',
+    negativeText: 'Batal',
+    onPositiveClick: async () => {
+      await api.deleteACL(row.id)
+      message.success('Grant ACL terhapus')
+      await load()
+    },
+  })
+}
+
 onMounted(() => void load())
 </script>
 
@@ -249,6 +296,29 @@ onMounted(() => void load())
 
     <n-card title="Semua User">
       <n-data-table :columns="columns" :data="users" :row-key="(row: ApiUser) => row.id" :loading="loading" size="small" />
+    </n-card>
+
+    <n-card title="ACL Per-Path (grant tambahan di luar role global)" style="margin-top: 16px">
+      <n-form inline style="margin-bottom: 12px" @submit.prevent="createACL">
+        <n-form-item label="User">
+          <n-select
+            v-model:value="aclForm.subject_id"
+            :options="users.map((u) => ({ label: u.username, value: u.id }))"
+            style="width: 180px"
+          />
+        </n-form-item>
+        <n-form-item label="Path"><n-input v-model:value="aclForm.path" placeholder="/vms/100" style="width: 180px" /></n-form-item>
+        <n-form-item label="Role pada path"><n-select v-model:value="aclForm.role" :options="roleOptions" style="width: 220px" /></n-form-item>
+        <n-button type="primary" attr-type="submit" :disabled="aclForm.subject_id == null || !aclForm.path.trim()">
+          Buat Grant
+        </n-button>
+      </n-form>
+      <n-data-table :columns="aclColumns" :data="acls" :row-key="(row: ACLGrant) => row.id" size="small" />
+      <n-text depth="3" style="display: block; margin-top: 10px; font-size: 12px">
+        Grant berlaku untuk path itu dan semua turunannya (cth. <code>/vms/100</code> hanya VM 100;
+        <code>/vms</code> semua VM; <code>/</code> semua). Privilege yang berlaku adalah milik role pada grant —
+        cth. grant <i>operator</i> tidak memberi VM.Delete. Subject group menyusul.
+      </n-text>
     </n-card>
   </AppLayout>
 </template>

@@ -198,6 +198,10 @@ export const api = {
   updateUser: (id: number, input: { role?: string; password?: string }) =>
     request<ApiUser>(`/api/v1/users/${id}`, { method: 'PUT', body: JSON.stringify(input) }),
   deleteUser: (id: number) => request<{ status: string }>(`/api/v1/users/${id}`, { method: 'DELETE' }),
+  listACL: () => request<{ acl: ACLGrant[] }>('/api/v1/acl'),
+  createACL: (input: { subject_id: number; path: string; role: string }) =>
+    request<ACLGrant>('/api/v1/acl', { method: 'POST', body: JSON.stringify({ subject_type: 'user', ...input }) }),
+  deleteACL: (id: number) => request<{ status: string }>(`/api/v1/acl/${id}`, { method: 'DELETE' }),
   listAudit: (limit = 200) =>
     request<{ audit: AuditEntry[] }>(`/api/v1/audit?limit=${limit}`),
   vmGuestInfo: (vmid: number) =>
@@ -231,6 +235,16 @@ export const api = {
   ) => request<Task>(`/api/v1/containers/${ctid}/actions/${action}`, { method: 'POST' }),
   destroyContainer: (ctid: number) =>
     request<Task>(`/api/v1/containers/${ctid}`, { method: 'DELETE' }),
+}
+
+export interface ACLGrant {
+  id: number
+  subject_type: string
+  subject_id: number
+  username?: string
+  path: string
+  role: string
+  created_at: string
 }
 
 export interface AuditEntry {

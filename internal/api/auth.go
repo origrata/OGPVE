@@ -210,10 +210,19 @@ func (s *Server) requirePrivilege(priv authz.Privilege, next http.HandlerFunc) h
 			return
 		}
 		if !authz.Has(user.Role, priv) {
-			uid := user.ID
-			s.audit(r.Context(), &uid, user.Username, auditPattern(r), r.URL.Path, "failure", remoteIP(r))
-			writeError(w, http.StatusForbidden, "forbidden", "role "+user.Role+" tidak memiliki privilege "+string(priv))
-			return
+			// Role global tidak cukup: periksa grant ACL per-path milik user ini.
+			grants, gerr := s.aclGrantsForUser(r.Context(), user.ID)
+			if gerr != nil {
+				s.logger.Error("periksa ACL gagal", "error", gerr)
+				writeError(w, http.StatusInternalServerError, "internal", "gagal memeriksa ACL")
+				return
+			}
+			if !authz.EffectiveHas(user.Role, grants, priv, deriveObjectPath(r)) {
+				uid := user.ID
+				s.audit(r.Context(), &uid, user.Username, auditPattern(r), r.URL.Path, "failure", remoteIP(r))
+				writeError(w, http.StatusForbidden, "forbidden", "role "+user.Role+" tidak memiliki privilege "+string(priv)+" pada path ini")
+				return
+			}
 		}
 		ctx := context.WithValue(r.Context(), userCtxKey, user)
 		if r.Method == http.MethodGet || r.Method == http.MethodHead {
@@ -230,6 +239,38 @@ func (s *Server) requirePrivilege(priv authz.Privilege, next http.HandlerFunc) h
 		uid := user.ID
 		s.audit(r.Context(), &uid, user.Username, action, r.URL.Path, result, remoteIP(r))
 	}
+}
+
+// aclGrantsForUser memuat grant ACL user sebagai authz.Grant.
+func (s *Server) aclGrantsForUser(ctx context.Context, userID int64) ([]authz.Grant, error) {
+	entries, err := s.db.ListACLForSubject(ctx, "user", userID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]authz.Grant, 0, len(entries))
+	for _, e := range entries {
+		out = append(out, authz.Grant{Path: e.Path, Role: e.Role})
+	}
+	return out, nil
+}
+
+// deriveObjectPath menurunkan path objek ACL dari URL API:
+// /api/v1/vms/100/... -> /vms/100 ; /api/v1/storages/2/... -> /storage/2 ;
+// /api/v1/containers/200 -> /containers/200 ; lainnya -> /<segmen-pertama>.
+func deriveObjectPath(r *http.Request) string {
+	parts := strings.FieldsFunc(r.URL.Path, func(c rune) bool { return c == '/' })
+	// parts: ["api","v1", head, id?, ...]
+	if len(parts) < 3 {
+		return "/"
+	}
+	head := parts[2]
+	if head == "storages" {
+		head = "storage"
+	}
+	if len(parts) >= 4 && parts[3] != "" {
+		return "/" + head + "/" + parts[3]
+	}
+	return "/" + head
 }
 
 // auditPattern memakai pola route ServeMux bila tersedia (mis. /api/v1/vms/{vmid}).

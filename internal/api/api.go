@@ -64,6 +64,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/v1/users/{id}", s.requirePrivilege(authz.PrivUserModify, s.handleUpdateUser))
 	mux.HandleFunc("DELETE /api/v1/users/{id}", s.requirePrivilege(authz.PrivUserModify, s.handleDeleteUser))
 	mux.HandleFunc("GET /api/v1/audit", s.requirePrivilege(authz.PrivSysAudit, s.handleListAudit))
+	mux.HandleFunc("GET /api/v1/acl", s.requirePrivilege(authz.PrivUserModify, s.handleListACL))
+	mux.HandleFunc("POST /api/v1/acl", s.requirePrivilege(authz.PrivUserModify, s.handleCreateACL))
+	mux.HandleFunc("DELETE /api/v1/acl/{id}", s.requirePrivilege(authz.PrivUserModify, s.handleDeleteACL))
 	// Node & task
 	mux.HandleFunc("GET /api/v1/nodes/local/info", s.requirePrivilege(authz.PrivSysAudit, s.handleLocalNodeInfo))
 	mux.HandleFunc("POST /api/v1/tasks", s.requireAuth(s.handleCreateTask)) // privilege per tipe di handler
