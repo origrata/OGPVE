@@ -1,0 +1,23 @@
+[Unit]
+Description=OGPVE API / control plane
+Documentation=file:///opt/ogpve/pondasi-ogpve.md
+After=network-online.target ogpve-agent.service
+Wants=network-online.target ogpve-agent.service
+
+[Service]
+Type=simple
+User=ogpve
+Group=ogpve
+EnvironmentFile=-/etc/ogpve/api.env
+ExecStart=/usr/local/bin/ogpve-api
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=full
+ReadWritePaths=/var/lib/ogpve
+ProtectHome=true
+PrivateTmp=true
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

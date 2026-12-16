@@ -57,3 +57,7 @@ jobs:
           go build -o bin/ogpve-agent ./cmd/ogpve-agent
       - name: Uji diri pelacak CVE
         run: python3 scripts/cve/track_ubuntu_cve.py --selftest
+      - name: Lint skrip installer
+        run: |
+          bash -n deploy/install.sh
+          if command -v shellcheck >/dev/null 2>&1; then shellcheck deploy/install.sh; fi

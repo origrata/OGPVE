@@ -1,6 +1,6 @@
 # Laporan CVE Ubuntu 26.04 LTS (resolute) — scope OGPVE
 
-- Digenerate: 2026-12-16T03:36:06.829864+00:00
+- Digenerate: 2026-12-16T04:42:41.493858+00:00
 - Feed OVAL CVE: 2026-12-15T00:37:22 | OVAL USN: 2026-12-15T00:33:05
 - Semua resolute: 107579 CVE records (22491 unik, 2567 source pkg), 802 USN unik
 - Scope OGPVE: 7770 CVE records (7598 unik), fixed=7374, unfixed/unknown=396, USN unik=73
@@ -17,6 +17,7 @@
 | dbus | 5 | 0 | 1 | USN-9728-1 |
 | dpkg | 0 | 1 | 0 |  |
 | edk2 | 8 | 69 | 1 | USN-8865-1 |
+| genisoimage | 0 | 0 | 0 |  |
 | glibc | 25 | 5 | 4 | USN-9730-1, USN-9065-1, USN-8737-1 |
 | gnupg | 0 | 0 | 0 |  |
 | grub2 | 0 | 0 | 0 |  |
@@ -451,4 +452,4 @@
 - **CVE-2021-31879** (medium) — `wget` — USN terkait: -
 - **CVE-2026-16599** (low) — `wget` — USN terkait: -
 
-Paket scope 0 record hari ini (tetap dilacak): seabios, grub2, polkit, apparmor, netplan.io, iptables, iproute2, bridge-utils, gnupg, cloud-utils, cpu-checker
+Paket scope 0 record hari ini (tetap dilacak): seabios, grub2, polkit, apparmor, genisoimage, netplan.io, iptables, iproute2, bridge-utils, gnupg, cloud-utils, cpu-checker

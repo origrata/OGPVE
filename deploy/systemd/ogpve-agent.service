@@ -1,0 +1,29 @@
+[Unit]
+Description=OGPVE agent (per-node hypervisor worker)
+Documentation=file:///opt/ogpve/pondasi-ogpve.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ogpve
+Group=ogpve
+EnvironmentFile=-/etc/ogpve/agent.env
+ExecStart=/usr/local/bin/ogpve-agent
+Restart=on-failure
+RestartSec=3
+# QMP socket + pidfile + log qemu per VM berada di /run/ogpve/qemu.
+RuntimeDirectory=ogpve/qemu
+RuntimeDirectoryMode=0755
+# CATATAN KEAMANAN: NoNewPrivileges sengaja false — qemu-bridge-helper adalah
+# biner setuid yang dipakai QEMU untuk membuat tap pada bridge vmbr0; dengan
+# NoNewPrivileges=true setuid itu diabaikan dan mode bridge tidak akan jalan.
+NoNewPrivileges=false
+ProtectSystem=full
+ReadWritePaths=/var/lib/ogpve /run/ogpve
+ProtectHome=true
+PrivateTmp=true
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

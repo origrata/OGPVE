@@ -157,7 +157,7 @@ Semua nama paket memakai paket `apt` Ubuntu; jangan mengandalkan paket snap untu
 ```bash
 sudo apt update
 sudo apt install -y \
-  qemu-kvm qemu-utils ovmf seabios cloud-image-utils cpu-checker \
+  qemu-kvm qemu-utils qemu-bridge-helper ovmf seabios genisoimage cloud-image-utils cpu-checker \
   bridge-utils iproute2 iptables nftables socat \
   lvm2 thin-provisioning-tools nfs-common open-iscsi
 # fase berikutnya (sesuai storage/container yang diaktifkan):
@@ -551,7 +551,7 @@ systemctl status ogpve-agent ogpve-api
 - [ ] Metrics dasar per VM/node dari QMP
 - [x] Snapshot disk internal qcow2 (M6a, VM stopped): create/rollback/delete sebagai task; clone penuh; template & convert-to-vm
 - [x] Backup/restore sederhana (M6b): arsip penuh saat VM stopped (metadata.json + disk qcow2) ke storage pilihan, restore membuat VM baru, hapus arsip — jadwal/retensi/live-backup menyusul
-- [ ] Installer script + systemd, uji di VM/host fisik satu mesin
+- [x] Installer script + systemd (M6c): `deploy/install.sh` (idempotent, `--dry-run`, bridge netplan berkonfirmasi, unit agent/API) — uji aktual di node Ubuntu 26.04 fisik/VM khusus menyusul; di mesin dev hanya dry-run
 - [ ] Endpoint status keamanan/patch per node + allowlist perangkat QEMU (§13/§4.4 di `docs/security/cve-tracking.md`: tanpa virtio-snd/virtio-gpu GL/vhost-inflight/SLiRP prod selama CVE terkait belum fixed)
 
 **Definisi selesai MVP:** dari server Ubuntu 26.04 LTS bersih → buat VM Ubuntu/Debian dari ISO/cloud-image →

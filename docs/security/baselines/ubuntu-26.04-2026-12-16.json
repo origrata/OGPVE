@@ -46631,7 +46631,7 @@
    "usn_oval_generated": "2026-12-15T00:33:05",
    "usn_oval_url": "https://security-metadata.canonical.com/oval/com.ubuntu.resolute.usn.oval.xml.bz2"
   },
-  "generated_at": "2026-12-16T03:36:06.829864+00:00",
+  "generated_at": "2026-12-16T04:42:41.493858+00:00",
   "release": "resolute",
   "scope": {
    "cve_records": 7770,
@@ -46647,6 +46647,7 @@
     "dbus",
     "dpkg",
     "edk2",
+    "genisoimage",
     "glibc",
     "gnupg",
     "grub2",
@@ -47326,6 +47327,15 @@
       }
      ],
      "usn_records": 1
+    },
+    "genisoimage": {
+     "cve_records": 0,
+     "fixed": 0,
+     "latest_usns": [],
+     "unfixed": 0,
+     "unfixed_high_critical": [],
+     "unfixed_list": [],
+     "usn_records": 0
     },
     "glibc": {
      "cve_records": 30,

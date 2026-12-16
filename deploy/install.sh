@@ -1,0 +1,315 @@
+#!/usr/bin/env bash
+# Installer node OGPVE untuk Ubuntu Server 26.04 LTS (x86_64).
+#
+# Idempotent: menjalankan ulang aman (env yang ada tidak ditimpa, data tidak disentuh).
+#   sudo ./deploy/install.sh
+#   sudo ./deploy/install.sh --bridge-iface enp2s0f0    # buat vmbr0 dari NIC fisik
+#   ./deploy/install.sh --dry-run --force-os           # tanpa mengubah apa pun
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+
+DRY_RUN=0
+FORCE_OS=0
+SKIP_APT=0
+ASSUME_YES=0
+UNINSTALL=0
+STORAGE_PATH="/var/lib/ogpve/storage"
+API_LISTEN_DEFAULT="0.0.0.0:8006"
+BRIDGE_NAME="vmbr0"
+BRIDGE_IFACE=""
+
+usage() {
+  cat <<'EOF'
+OGPVE installer — node Ubuntu Server 26.04 LTS
+
+  sudo ./deploy/install.sh [opsi]
+
+Opsi:
+  --dry-run                 cetak semua aksi tanpa mengubah sistem
+  --force-os                lanjut walau bukan Ubuntu 26.04 (hanya untuk uji)
+  --skip-apt                jangan jalankan apt (paket sudah terpasang)
+  --storage-path DIR        path storage pool default (default /var/lib/ogpve/storage)
+  --api-listen ADDR         alamat dengar API (default 0.0.0.0:8006)
+  --bridge NAME             nama bridge host (default vmbr0)
+  --bridge-iface NIC        NIC fisik yang dijadikan port bridge via netplan
+                            (WAJIB konfirmasi interaktif/env OGPVE_CONFIRM_BRIDGE=1;
+                             peringatan: IP host pada NIC itu harus dipindah ke bridge)
+  --admin-user NAME         username admin pertama (default admin)
+  --yes                     jawab ya untuk semua konfirmasi
+  --uninstall               berhenti/nonaktifkan service & hapus unit+binary (data tetap)
+  -h, --help                tampilkan bantuan ini
+
+Env khusus:
+  OGPVE_ADMIN_PASSWORD      password admin pertama (bila tidak diisi, API membuat
+                            password acak dan mencetaknya sekali di log jurnal)
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --dry-run) DRY_RUN=1 ;;
+    --force-os) FORCE_OS=1 ;;
+    --skip-apt) SKIP_APT=1 ;;
+    --yes) ASSUME_YES=1 ;;
+    --uninstall) UNINSTALL=1 ;;
+    --storage-path) shift; STORAGE_PATH="${1:?--storage-path butuh nilai}" ;;
+    --api-listen) shift; API_LISTEN_DEFAULT="${1:?--api-listen butuh nilai}" ;;
+    --bridge) shift; BRIDGE_NAME="${1:?--bridge butuh nilai}" ;;
+    --bridge-iface) shift; BRIDGE_IFACE="${1:?--bridge-iface butuh nilai}" ;;
+    --admin-user) shift; ADMIN_USER_FLAG="${1:?--admin-user butuh nilai}" ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "opsi tidak dikenal: $1" >&2; usage >&2; exit 2 ;;
+  esac
+  shift
+done
+ADMIN_USER_FLAG="${ADMIN_USER_FLAG:-admin}"
+
+run() {
+  printf '+ %s\n' "$*"
+  if [[ "${DRY_RUN}" -eq 1 ]]; then
+    return 0
+  fi
+  "$@"
+}
+
+warn() { printf 'PERINGATAN: %s\n' "$*" >&2; }
+die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
+
+confirm() {
+  # $1 = pertanyaan. Mengembalikan 0 bila boleh lanjut.
+  if [[ "${ASSUME_YES}" -eq 1 || "${OGPVE_CONFIRM_BRIDGE:-}" == "1" ]]; then
+    return 0
+  fi
+  if [[ ! -t 0 ]]; then
+    return 1
+  fi
+  local ans
+  read -r -p "$1 [y/N] " ans
+  [[ "${ans}" == "y" || "${ans}" == "Y" ]]
+}
+
+# ---------------------------------------------------------------- cek awal
+if [[ -r /etc/os-release ]]; then
+  # shellcheck disable=SC1091
+  . /etc/os-release
+fi
+if [[ "${ID:-}" != "ubuntu" || "${VERSION_ID:-}" != "26.04" ]]; then
+  msg="distro terdeteksi: ID=${ID:-?} VERSION_ID=${VERSION_ID:-?} — target resmi adalah Ubuntu 26.04 LTS"
+  if [[ "${FORCE_OS}" -eq 1 || "${DRY_RUN}" -eq 1 ]]; then
+    warn "${msg} (dilanjutkan karena --force-os/--dry-run)"
+  else
+    die "${msg}. Gunakan --force-os bila Anda yakin."
+  fi
+fi
+
+if [[ "${EUID}" -ne 0 && "${DRY_RUN}" -eq 0 ]]; then
+  die "installer harus dijalankan sebagai root: sudo $0 $*"
+fi
+
+# ---------------------------------------------------------------- uninstall
+if [[ "${UNINSTALL}" -eq 1 ]]; then
+  if ! confirm "Copot OGPVE dari node ini? Data & storage TIDAK dihapus. Lanjut?"; then
+    echo "dibatalkan."
+    exit 0
+  fi
+  run systemctl disable --now ogpve-api.service ogpve-agent.service
+  run rm -f /etc/systemd/system/ogpve-api.service /etc/systemd/system/ogpve-agent.service
+  run rm -f /usr/local/bin/ogpve-api /usr/local/bin/ogpve-agent
+  run systemctl daemon-reload
+  echo "Selesai. Data tetap di /var/lib/ogpve dan konfigurasi di /etc/ogpve."
+  echo "Bridge ${BRIDGE_NAME} (bila dibuat installer) tidak diubah otomatis — hapus /etc/netplan/90-ogpve.yaml secara manual bila perlu."
+  exit 0
+fi
+
+# ---------------------------------------------------------------- binary
+API_BIN="${REPO_ROOT}/bin/ogpve-api"
+AGENT_BIN="${REPO_ROOT}/bin/ogpve-agent"
+if [[ ! -x "${API_BIN}" || ! -x "${AGENT_BIN}" ]]; then
+  if command -v go >/dev/null 2>&1; then
+    echo "Binary belum ada — membangun dari sumber dengan go..."
+    run mkdir -p "${REPO_ROOT}/bin"
+    if [[ "${DRY_RUN}" -eq 0 ]]; then
+      (cd "${REPO_ROOT}" && go build -o bin/ogpve-api ./cmd/ogpve-api && go build -o bin/ogpve-agent ./cmd/ogpve-agent)
+    fi
+  else
+    die "bin/ogpve-api & bin/ogpve-agent belum ada dan 'go' tidak ditemukan. Jalankan 'make build' dulu."
+  fi
+fi
+
+# ---------------------------------------------------------------- paket host
+PACKAGES=(
+  qemu-kvm qemu-utils qemu-bridge-helper ovmf seabios
+  genisoimage cloud-image-utils cpu-checker
+  bridge-utils iproute2 iptables nftables socat
+  lvm2 thin-provisioning-tools nfs-common open-iscsi
+  ca-certificates curl wget tar gzip xz-utils zstd
+  apparmor-utils
+)
+if [[ "${SKIP_APT}" -eq 0 ]]; then
+  run apt-get update
+  run env DEBIAN_FRONTEND=noninteractive apt-get install -y "${PACKAGES[@]}"
+else
+  echo "Melewati apt (--skip-apt)."
+fi
+
+# ---------------------------------------------------------------- user & direktori
+if ! id ogpve >/dev/null 2>&1; then
+  run useradd --system --home-dir /var/lib/ogpve --shell /usr/sbin/nologin ogpve
+fi
+run usermod -aG kvm ogpve
+run install -d -o ogpve -g ogpve -m 0750 /var/lib/ogpve
+run install -d -o ogpve -g ogpve -m 0750 /var/lib/ogpve/data
+run install -d -o ogpve -g ogpve -m 0750 "${STORAGE_PATH}"
+for sub in iso import images backups template; do
+  run install -d -o ogpve -g ogpve -m 0750 "${STORAGE_PATH}/${sub}"
+done
+run install -d -o root -g ogpve -m 0750 /etc/ogpve
+
+# ---------------------------------------------------------------- binary & konfigurasi
+run install -D -m 0755 "${API_BIN}" /usr/local/bin/ogpve-api
+run install -D -m 0755 "${AGENT_BIN}" /usr/local/bin/ogpve-agent
+run install -D -m 0644 "${SCRIPT_DIR}/systemd/ogpve-api.service" /etc/systemd/system/ogpve-api.service
+run install -D -m 0644 "${SCRIPT_DIR}/systemd/ogpve-agent.service" /etc/systemd/system/ogpve-agent.service
+run install -D -m 0644 "${REPO_ROOT}/scripts/cve/ogpve-packages.txt" /etc/ogpve/ogpve-packages.txt
+
+write_env_if_absent() {
+  local file="$1"; shift
+  if [[ -e "${file}" ]]; then
+    echo "Tetap memakai konfigurasi lama: ${file}"
+    return 0
+  fi
+  printf '+ membuat %s\n' "${file}"
+  if [[ "${DRY_RUN}" -eq 1 ]]; then
+    printf '%s\n' "$@" | sed 's/^/  /'
+    return 0
+  fi
+  printf '%s\n' "$@" > "${file}"
+  chgrp ogpve "${file}"
+  chmod 0640 "${file}"
+}
+
+API_ENV_LINES=(
+  "OGPVE_API_LISTEN=${API_LISTEN_DEFAULT}"
+  "OGPVE_DB_PATH=/var/lib/ogpve/data/ogpve.db"
+  "OGPVE_AGENT_URL=http://127.0.0.1:8081"
+  "OGPVE_ADMIN_USERNAME=${ADMIN_USER_FLAG}"
+)
+if [[ -n "${OGPVE_ADMIN_PASSWORD:-}" ]]; then
+  API_ENV_LINES+=("OGPVE_ADMIN_PASSWORD=${OGPVE_ADMIN_PASSWORD}")
+fi
+write_env_if_absent /etc/ogpve/api.env "${API_ENV_LINES[@]}"
+
+write_env_if_absent /etc/ogpve/agent.env \
+  "OGPVE_AGENT_LISTEN=127.0.0.1:8081" \
+  "OGPVE_DB_PATH=/var/lib/ogpve/data/ogpve.db" \
+  "OGPVE_QEMU_RUN_DIR=/run/ogpve/qemu" \
+  "OGPVE_CVE_SCOPE=/etc/ogpve/ogpve-packages.txt"
+
+# ---------------------------------------------------------------- bridge helper ACL
+run install -d -m 0755 /etc/qemu
+BRIDGE_CONF=/etc/qemu/bridge.conf
+if [[ "${DRY_RUN}" -eq 0 && -f "${BRIDGE_CONF}" ]] && grep -qx "allow ${BRIDGE_NAME}" "${BRIDGE_CONF}"; then
+  echo "ACL bridge sudah ada: ${BRIDGE_NAME}"
+else
+  run bash -c "grep -qx 'allow ${BRIDGE_NAME}' ${BRIDGE_CONF} 2>/dev/null || echo 'allow ${BRIDGE_NAME}' >> ${BRIDGE_CONF}"
+fi
+
+# ---------------------------------------------------------------- netplan bridge (opsional, berkonfirmasi)
+NETPLAN_FILE=/etc/netplan/90-ogpve.yaml
+if [[ -n "${BRIDGE_IFACE}" ]]; then
+  echo
+  echo "PERINGATAN: membuat bridge ${BRIDGE_NAME} dari NIC fisik ${BRIDGE_IFACE}."
+  echo "Bila NIC itu membawa IP manajemen host, IP tersebut harus dipindah ke bridge"
+  echo "agar host tetap terjangkau. Installer TIDAK memindahkan alamat IP secara otomatis."
+  if confirm "Lanjutkan membuat ${NETPLAN_FILE} dan menjalankan 'netplan apply'?"; then
+    if [[ "${DRY_RUN}" -eq 0 && -f "${NETPLAN_FILE}" ]]; then
+      run cp -a "${NETPLAN_FILE}" "${NETPLAN_FILE}.bak.$(date +%Y%m%d%H%M%S)"
+    fi
+    printf '+ menulis %s (bridge %s dengan port %s)\n' "${NETPLAN_FILE}" "${BRIDGE_NAME}" "${BRIDGE_IFACE}"
+    if [[ "${DRY_RUN}" -eq 0 ]]; then
+      cat > "${NETPLAN_FILE}" <<EOF
+network:
+  version: 2
+  renderer: networkd
+  bridges:
+    ${BRIDGE_NAME}:
+      interfaces: [${BRIDGE_IFACE}]
+      dhcp4: false
+      dhcp6: false
+EOF
+      chmod 0600 "${NETPLAN_FILE}"
+      run netplan generate
+      run netplan apply
+    fi
+  else
+    warn "pembuatan bridge dilewati. Buat manual nanti: bridge ${BRIDGE_NAME} kosong lebih dulu (installer tetap mengizinkan ACL di atas), lalu tambahkan port/IP dengan netplan."
+  fi
+else
+  echo "Tanpa --bridge-iface: tidak menyentuh netplan. Guest mode bridge butuh bridge '${BRIDGE_NAME}' dari admin (mis. netplan), atau runtime akan memakai user-mode NAT dengan peringatan di log task."
+fi
+
+# ---------------------------------------------------------------- AppArmor (best-effort)
+if [[ -d /etc/apparmor.d ]] && command -v aa-status >/dev/null 2>&1; then
+  LOCAL_PROFILE=/etc/apparmor.d/local/usr.bin.qemu-system-x86_64
+  printf '+ menulis override lokal AppArmor: %s\n' "${LOCAL_PROFILE}"
+  if [[ "${DRY_RUN}" -eq 0 ]]; then
+    install -d -m 0755 "$(dirname "${LOCAL_PROFILE}")"
+    cat > "${LOCAL_PROFILE}" <<EOF
+# Tambahan lokal OGPVE: izin tulis storage & runtime directory sendiri.
+${STORAGE_PATH}/** rwk,
+/var/lib/ogpve/** rwk,
+/run/ogpve/** rwk,
+EOF
+    # Profil utama Ubuntu biasanya meng-include berkas local ini; bila belum, ingatkan.
+    if ! grep -rq "local/usr.bin.qemu-system" /etc/apparmor.d/usr.bin.qemu-system-* 2>/dev/null; then
+      warn "profil utama qemu-system tidak meng-include local/usr.bin.qemu-system-x86_64 — tambahkan include tersebut manual, atau VM dengan storage di ${STORAGE_PATH} mungkin ditolak AppArmor."
+    fi
+    run systemctl reload apparmor.service
+  fi
+else
+  echo "AppArmor tidak terdeteksi berjalan — melewati override lokal."
+fi
+
+# ---------------------------------------------------------------- systemd & validasi
+run systemctl daemon-reload
+run systemctl enable ogpve-agent.service ogpve-api.service
+run systemctl restart ogpve-agent.service
+run systemctl restart ogpve-api.service
+
+if [[ "${DRY_RUN}" -eq 0 ]]; then
+  echo "Menunggu service sehat..."
+  ok=0
+  for _ in $(seq 1 30); do
+    if curl -fsS "http://127.0.0.1:8081/health" >/dev/null 2>&1 && curl -fsS "http://127.0.0.1:$(echo "${API_LISTEN_DEFAULT}" | awk -F: '{print $NF}')/health" >/dev/null 2>&1; then
+      ok=1
+      break
+    fi
+    sleep 1
+  done
+  if [[ "${ok}" -ne 1 ]]; then
+    warn "health-check belum hijau. Periksa: journalctl -u ogpve-agent -u ogpve-api --no-pager"
+  fi
+  if ! runuser -u ogpve -- test -rwx /dev/kvm 2>/dev/null; then
+    warn "user ogpve belum bisa mengakses /dev/kvm (grup kvm?). Periksa: ls -l /dev/kvm; id ogpve"
+  fi
+  if command -v kvm-ok >/dev/null 2>&1; then
+    kvm-ok || warn "kvm-ok melaporkan masalah virtualisasi (periksa BIOS/firmware & modul kvm)."
+  fi
+fi
+
+cat <<EOF
+
+OGPVE node terpasang.
+  API:        http://<host>:$(echo "${API_LISTEN_DEFAULT}" | awk -F: '{print $NF}')  (di host ini: http://127.0.0.1:$(echo "${API_LISTEN_DEFAULT}" | awk -F: '{print $NF}'))
+  Agent:      127.0.0.1:8081 (loopback node ini)
+  Storage:    ${STORAGE_PATH} (tambah pool lain dari UI/API)
+  Bridge:     ${BRIDGE_NAME} (ACL qemu-bridge-helper sudah dikonfigurasi)
+
+Langkah berikutnya:
+  1. Buka UI, login sebagai '${ADMIN_USER_FLAG}'. Bila password tidak di-set via env,
+     API mencetak password acak sekali di log: journalctl -u ogpve-api | grep -i password
+  2. Buat storage pool bila path default tidak dipakai, lalu unggah ISO/cloud-image.
+  3. CVE host: jalankan pelacak dari repo (make cve-check) dan ubuntu-security-status.
+EOF

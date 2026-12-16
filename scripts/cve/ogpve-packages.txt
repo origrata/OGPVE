@@ -5,7 +5,7 @@
 # Jangan menghapus baris tanpa ADR: menghapus = CVE paket itu tidak lagi dijaga gerbang CI.
 
 # --- Hypervisor & firmware ---
-qemu              | qemu-kvm,qemu-utils,qemu-system-x86,qemu-system-aarch64,qemu-block-extra,qemu-guest-agent
+qemu              | qemu-kvm,qemu-utils,qemu-system-x86,qemu-system-aarch64,qemu-block-extra,qemu-guest-agent,qemu-bridge-helper
 qemu-hwe          | qemu-kvm,qemu-utils,qemu-system-x86,qemu-system-aarch64
 edk2              | ovmf,qemu-efi-aarch64,qemu-efi-x86_64
 seabios           | seabios
@@ -26,7 +26,8 @@ systemd           | systemd,systemd-sysv
 sudo              | sudo
 dbus              | dbus,dbus-daemon
 polkit            | polkitd,libpolkit-agent-1-0
-apparmor          | apparmor,libapparmor1
+apparmor          | apparmor,libapparmor1,apparmor-utils
+genisoimage       | genisoimage
 glibc             | libc6,libc6-dev
 dpkg              | dpkg
 apt               | apt,apt-utils
