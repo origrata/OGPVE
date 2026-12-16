@@ -93,4 +93,114 @@ export const api = {
     request<Task>('/api/v1/nodes/local/tasks/inventory-refresh', { method: 'POST' }),
   cancelTask: (id: string) =>
     request<Task>(`/api/v1/tasks/${encodeURIComponent(id)}/cancel`, { method: 'POST' }),
+  listStorages: () => request<{ storages: Storage[] }>('/api/v1/storages'),
+  createStorage: (name: string, path: string) =>
+    request<Storage>('/api/v1/storages', {
+      method: 'POST',
+      body: JSON.stringify({ name, type: 'dir', path }),
+    }),
+  deleteStorage: (id: number) =>
+    request<{ status: string }>(`/api/v1/storages/${id}`, { method: 'DELETE' }),
+  listContent: (storageId: number) =>
+    request<{ files: StorageFile[] }>(`/api/v1/storages/${storageId}/content`),
+  deleteContent: (storageId: number, fileId: number) =>
+    request<{ status: string }>(`/api/v1/storages/${storageId}/content/${fileId}`, { method: 'DELETE' }),
+  listVMs: () => request<{ vms: VM[] }>('/api/v1/vms'),
+  getVM: (vmid: number) => request<VMDetail>(`/api/v1/vms/${vmid}`),
+  createVM: (input: VMCreateInput) =>
+    request<VMDetail>('/api/v1/vms', { method: 'POST', body: JSON.stringify(input) }),
+  deleteVM: (vmid: number) =>
+    request<{ status: string; vmid: number }>(`/api/v1/vms/${vmid}`, { method: 'DELETE' }),
+  qemuArgs: (vmid: number) =>
+    request<{ vmid: number; binary: string; args: string[]; command: string; note: string }>(
+      `/api/v1/vms/${vmid}/qemu-args`,
+    ),
+}
+
+export async function uploadISO(storageId: number, file: File): Promise<StorageFile> {
+  const res = await fetch(
+    `/api/v1/storages/${storageId}/upload?filename=${encodeURIComponent(file.name)}&kind=iso`,
+    { method: 'POST', credentials: 'same-origin', body: file },
+  )
+  const body = (await res.json().catch(() => ({}))) as {
+    error?: { message?: string }
+  } & StorageFile
+  if (!res.ok) {
+    throw new Error(body.error?.message ?? `Upload gagal (HTTP ${res.status})`)
+  }
+  return body
+}
+
+export interface Storage {
+  id: number
+  name: string
+  type: string
+  path: string
+  enabled: boolean
+  created_at: string
+}
+
+export interface StorageFile {
+  id: number
+  storage_id: number
+  kind: string
+  filename: string
+  size_bytes: number
+  sha256: string
+  created_at: string
+}
+
+export interface VM {
+  id: number
+  vmid: number
+  name: string
+  node_id: string
+  status: string
+  cores: number
+  memory_mb: number
+  machine_type: string
+  bios: string
+  boot_order: string
+  template: boolean
+  created_at: string
+}
+
+export interface VMDisk {
+  id: number
+  vm_id: number
+  storage_id: number
+  bus: string
+  position: number
+  size_gb: number
+  format: string
+  filename: string
+  cache: string
+  readonly: boolean
+}
+
+export interface VMNIC {
+  id: number
+  vm_id: number
+  model: string
+  bridge: string
+  vlan_tag?: number | null
+  mac: string
+}
+
+export interface VMDetail {
+  vm: VM
+  disks: VMDisk[]
+  nics: VMNIC[]
+  cloudinit?: { user: string; sshkeys: string; ipconfig: string; nameserver: string } | null
+}
+
+export interface VMCreateInput {
+  name: string
+  cores: number
+  memory_mb: number
+  bios: string
+  boot_order: string
+  machine_type?: string
+  disks: { storage_id: number; bus: string; size_gb: number; format: string }[]
+  nics: { bridge: string }[]
 }

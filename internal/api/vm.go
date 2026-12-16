@@ -1,0 +1,429 @@
+package api
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"ogpve/internal/db"
+	"ogpve/internal/qemu"
+	"ogpve/internal/vmimg"
+)
+
+func parseVMID(w http.ResponseWriter, r *http.Request) (int, bool) {
+	v, err := strconv.Atoi(r.PathValue("vmid"))
+	if err != nil || v <= 0 {
+		writeError(w, http.StatusBadRequest, "bad_request", "vmid harus bilangan positif")
+		return 0, false
+	}
+	return v, true
+}
+
+func (s *Server) vmOr404(w http.ResponseWriter, r *http.Request, vmid int) (db.VMDetail, bool) {
+	detail, err := s.db.GetVM(r.Context(), vmid)
+	if errors.Is(err, db.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "not_found", "VM tidak ada")
+		return db.VMDetail{}, false
+	}
+	if err != nil {
+		s.logger.Error("ambil VM gagal", "error", err)
+		writeError(w, http.StatusInternalServerError, "internal", "gagal membaca VM")
+		return db.VMDetail{}, false
+	}
+	return detail, true
+}
+
+// validateVMConfig memvalidasi field konfigurasi (dipakai create & update).
+func validateVMConfig(in db.NewVM) string {
+	if !vmNameRe.MatchString(in.Name) {
+		return "nama VM harus diawali alfanumerik dan hanya berisi [A-Za-z0-9._-]"
+	}
+	if in.Cores < 1 || in.Cores > 128 {
+		return "cores harus 1..128"
+	}
+	if in.MemoryMB < 128 || in.MemoryMB > 2097152 {
+		return "memory_mb harus 128..2097152"
+	}
+	switch in.BIOS {
+	case "", "seabios", "ovmf":
+	default:
+		return "bios harus seabios|ovmf"
+	}
+	switch in.MachineType {
+	case "", "q35", "pc", "virt":
+	default:
+		return "machine_type harus q35|pc|virt"
+	}
+	if len(in.BootOrder) > 64 {
+		return "boot_order kepanjangan"
+	}
+	for _, d := range in.Disks {
+		if d.StorageID <= 0 {
+			return "storage_id disk harus > 0"
+		}
+		if d.SizeGB < 1 || d.SizeGB > 4096 {
+			return "ukuran disk harus 1..4096 GB"
+		}
+		switch d.Bus {
+		case "", "virtio", "scsi", "ide":
+		default:
+			return "bus disk harus virtio|scsi|ide"
+		}
+		switch d.Format {
+		case "", "qcow2", "raw":
+		default:
+			return "format disk harus qcow2|raw"
+		}
+	}
+	for _, n := range in.NICs {
+		if n.Bridge != "" && !bridgeNameRe.MatchString(n.Bridge) {
+			return "nama bridge tidak valid"
+		}
+		if n.MAC != "" && !macRe.MatchString(n.MAC) {
+			return "format MAC tidak valid"
+		}
+		if n.VLANTag != nil && (*n.VLANTag < 0 || *n.VLANTag > 4094) {
+			return "vlan_tag harus 0..4094"
+		}
+	}
+	return ""
+}
+
+// lookupStorages memastikan semua storage_id pada disk ada; mengembalikan map id->Storage.
+func (s *Server) lookupStorages(w http.ResponseWriter, r *http.Request, disks []db.NewDisk) (map[int64]db.Storage, bool) {
+	out := map[int64]db.Storage{}
+	for _, d := range disks {
+		if _, seen := out[d.StorageID]; seen {
+			continue
+		}
+		st, err := s.db.GetStorage(r.Context(), d.StorageID)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "bad_request", "storage_id tidak ditemukan: "+strconv.FormatInt(d.StorageID, 10))
+			return nil, false
+		}
+		if st.Type != "dir" {
+			writeError(w, http.StatusBadRequest, "unsupported_type", "hanya storage tipe dir yang didukung di M4")
+			return nil, false
+		}
+		out[d.StorageID] = st
+	}
+	return out, true
+}
+
+// createDiskFiles membuat berkas fisik semua disk detail; gagal -> rollback pemanggil.
+func createDiskFiles(detail db.VMDetail, storages map[int64]db.Storage) ([]string, error) {
+	made := []string{}
+	for _, d := range detail.Disks {
+		st := storages[d.StorageID]
+		path := diskPathFor(st.Path, detail.VM.VMID, d.Filename)
+		if err := vmimg.Create(path, d.Format, d.SizeGB); err != nil {
+			return made, err
+		}
+		made = append(made, path)
+	}
+	return made, nil
+}
+
+func removeFiles(paths []string) {
+	for _, p := range paths {
+		_ = vmimg.Delete(p)
+	}
+}
+
+// handleCreateVM: POST /api/v1/vms
+func (s *Server) handleCreateVM(w http.ResponseWriter, r *http.Request) {
+	var in db.NewVM
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&in); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "body JSON tidak valid")
+		return
+	}
+	if msg := validateVMConfig(in); msg != "" {
+		writeError(w, http.StatusBadRequest, "bad_request", msg)
+		return
+	}
+	storages, ok := s.lookupStorages(w, r, in.Disks)
+	if !ok {
+		return
+	}
+	if user := currentUser(r); user != nil {
+		uid := user.ID
+		in.UserID = &uid
+	}
+	detail, err := s.db.CreateVM(r.Context(), in)
+	if err != nil {
+		if strings.Contains(err.Error(), "UNIQUE constraint failed") {
+			writeError(w, http.StatusConflict, "already_exists", "nama VM sudah dipakai")
+			return
+		}
+		s.logger.Error("buat VM gagal", "error", err)
+		writeError(w, http.StatusInternalServerError, "internal", "gagal membuat VM")
+		return
+	}
+	made, err := createDiskFiles(detail, storages)
+	if err != nil {
+		removeFiles(made)
+		_, _ = s.db.DeleteVM(r.Context(), detail.VM.VMID)
+		s.logger.Error("buat berkas disk gagal, VM di-rollback", "vmid", detail.VM.VMID, "error", err)
+		writeError(w, http.StatusInternalServerError, "disk_create_failed", "gagal membuat berkas disk: "+err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, detail)
+}
+
+// handleListVMs: GET /api/v1/vms
+func (s *Server) handleListVMs(w http.ResponseWriter, r *http.Request) {
+	list, err := s.db.ListVMs(r.Context())
+	if err != nil {
+		s.logger.Error("list VM gagal", "error", err)
+		writeError(w, http.StatusInternalServerError, "internal", "gagal membaca daftar VM")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"vms": list})
+}
+
+// handleGetVM: GET /api/v1/vms/{vmid}
+func (s *Server) handleGetVM(w http.ResponseWriter, r *http.Request) {
+	vmid, ok := parseVMID(w, r)
+	if !ok {
+		return
+	}
+	if detail, ok := s.vmOr404(w, r, vmid); ok {
+		writeJSON(w, http.StatusOK, detail)
+	}
+}
+
+// handleUpdateVM: PUT /api/v1/vms/{vmid} — konfigurasi dasar + cloud-init (disk/nic lewat endpoint sendiri)
+func (s *Server) handleUpdateVM(w http.ResponseWriter, r *http.Request) {
+	vmid, ok := parseVMID(w, r)
+	if !ok {
+		return
+	}
+	if _, ok := s.vmOr404(w, r, vmid); !ok {
+		return
+	}
+	var in db.NewVM
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&in); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "body JSON tidak valid")
+		return
+	}
+	if msg := validateVMConfig(in); msg != "" {
+		writeError(w, http.StatusBadRequest, "bad_request", msg)
+		return
+	}
+	detail, err := s.db.UpdateVMConfig(r.Context(), vmid, in)
+	if err != nil {
+		if strings.Contains(err.Error(), "UNIQUE constraint failed") {
+			writeError(w, http.StatusConflict, "already_exists", "nama VM sudah dipakai")
+			return
+		}
+		s.logger.Error("update VM gagal", "error", err)
+		writeError(w, http.StatusInternalServerError, "internal", "gagal mengubah VM")
+		return
+	}
+	writeJSON(w, http.StatusOK, detail)
+}
+
+// handleDeleteVM: DELETE /api/v1/vms/{vmid} — hapus baris lalu berkas disknya.
+func (s *Server) handleDeleteVM(w http.ResponseWriter, r *http.Request) {
+	vmid, ok := parseVMID(w, r)
+	if !ok {
+		return
+	}
+	detail, err := s.db.DeleteVM(r.Context(), vmid)
+	if errors.Is(err, db.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "not_found", "VM tidak ada")
+		return
+	}
+	if err != nil {
+		s.logger.Error("hapus VM gagal", "error", err)
+		writeError(w, http.StatusInternalServerError, "internal", "gagal menghapus VM")
+		return
+	}
+	for _, d := range detail.Disks {
+		st, err := s.db.GetStorage(r.Context(), d.StorageID)
+		if err != nil {
+			continue // storage ikut terhapus? berkas yatim dibiarkan dan dicatat di log
+		}
+		if err := vmimg.Delete(diskPathFor(st.Path, vmid, d.Filename)); err != nil {
+			s.logger.Warn("hapus berkas disk gagal", "vmid", vmid, "error", err)
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"status": "deleted", "vmid": vmid})
+}
+
+// handleAddDisk: POST /api/v1/vms/{vmid}/disks
+func (s *Server) handleAddDisk(w http.ResponseWriter, r *http.Request) {
+	vmid, ok := parseVMID(w, r)
+	if !ok {
+		return
+	}
+	if _, ok := s.vmOr404(w, r, vmid); !ok {
+		return
+	}
+	var in db.NewDisk
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&in); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "body JSON tidak valid")
+		return
+	}
+	if msg := validateVMConfig(db.NewVM{Name: "uji", Cores: 1, MemoryMB: 512, Disks: []db.NewDisk{in}}); msg != "" {
+		writeError(w, http.StatusBadRequest, "bad_request", msg)
+		return
+	}
+	storages, ok := s.lookupStorages(w, r, []db.NewDisk{in})
+	if !ok {
+		return
+	}
+	disk, err := s.db.AddDisk(r.Context(), vmid, in)
+	if err != nil {
+		s.logger.Error("tambah disk gagal", "error", err)
+		writeError(w, http.StatusInternalServerError, "internal", "gagal menambah disk")
+		return
+	}
+	path := diskPathFor(storages[in.StorageID].Path, vmid, disk.Filename)
+	if err := vmimg.Create(path, disk.Format, disk.SizeGB); err != nil {
+		_, _ = s.db.DeleteDisk(r.Context(), vmid, disk.ID)
+		writeError(w, http.StatusInternalServerError, "disk_create_failed", "gagal membuat berkas disk: "+err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, disk)
+}
+
+// handleDeleteDisk: DELETE /api/v1/vms/{vmid}/disks/{diskId}
+func (s *Server) handleDeleteDisk(w http.ResponseWriter, r *http.Request) {
+	vmid, ok := parseVMID(w, r)
+	if !ok {
+		return
+	}
+	diskID, ok := parsePathInt64(w, r, "diskId")
+	if !ok {
+		return
+	}
+	disk, err := s.db.DeleteDisk(r.Context(), vmid, diskID)
+	if errors.Is(err, db.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "not_found", "disk tidak ada")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "gagal menghapus disk")
+		return
+	}
+	if st, err := s.db.GetStorage(r.Context(), disk.StorageID); err == nil {
+		if err := vmimg.Delete(diskPathFor(st.Path, vmid, disk.Filename)); err != nil {
+			s.logger.Warn("hapus berkas disk gagal", "error", err)
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"status": "deleted"})
+}
+
+// handleAddNIC: POST /api/v1/vms/{vmid}/nics
+func (s *Server) handleAddNIC(w http.ResponseWriter, r *http.Request) {
+	vmid, ok := parseVMID(w, r)
+	if !ok {
+		return
+	}
+	if _, ok := s.vmOr404(w, r, vmid); !ok {
+		return
+	}
+	var in db.NewNIC
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&in); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "body JSON tidak valid")
+		return
+	}
+	if msg := validateVMConfig(db.NewVM{Name: "uji", Cores: 1, MemoryMB: 512, NICs: []db.NewNIC{in}}); msg != "" {
+		writeError(w, http.StatusBadRequest, "bad_request", msg)
+		return
+	}
+	nic, err := s.db.AddNIC(r.Context(), vmid, in)
+	if err != nil {
+		s.logger.Error("tambah NIC gagal", "error", err)
+		writeError(w, http.StatusInternalServerError, "internal", "gagal menambah NIC")
+		return
+	}
+	writeJSON(w, http.StatusCreated, nic)
+}
+
+// handleDeleteNIC: DELETE /api/v1/vms/{vmid}/nics/{nicId}
+func (s *Server) handleDeleteNIC(w http.ResponseWriter, r *http.Request) {
+	vmid, ok := parseVMID(w, r)
+	if !ok {
+		return
+	}
+	nicID, ok := parsePathInt64(w, r, "nicId")
+	if !ok {
+		return
+	}
+	if err := s.db.DeleteNIC(r.Context(), vmid, nicID); err != nil {
+		if errors.Is(err, db.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "not_found", "NIC tidak ada")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "internal", "gagal menghapus NIC")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"status": "deleted"})
+}
+
+// handleQemuArgs: GET /api/v1/vms/{vmid}/qemu-args — preview argv yang akan dijalankan M5.
+func (s *Server) handleQemuArgs(w http.ResponseWriter, r *http.Request) {
+	vmid, ok := parseVMID(w, r)
+	if !ok {
+		return
+	}
+	detail, ok := s.vmOr404(w, r, vmid)
+	if !ok {
+		return
+	}
+	cfg := qemu.Config{
+		VMID: detail.VM.VMID, Name: detail.VM.Name, Cores: detail.VM.Cores,
+		MemoryMB: detail.VM.MemoryMB, MachineType: detail.VM.MachineType,
+		BIOS: detail.VM.BIOS, BootOrder: detail.VM.BootOrder,
+	}
+	if detail.VM.BIOS == "ovmf" {
+		// Preview M4: path firmware konvensional Ubuntu; salinan VARS per-VM dibuat driver M5.
+		cfg.OVMFCodePath = "/usr/share/OVMF/OVMF_CODE_4M.fd"
+		cfg.UEFIVarsPath = "/var/lib/ogpve/efi/" + strconv.Itoa(vmid) + "_VARS.fd"
+	}
+	for _, d := range detail.Disks {
+		st, err := s.db.GetStorage(r.Context(), d.StorageID)
+		if err != nil {
+			s.logger.Error("storage disk tidak ditemukan saat generate args", "error", err)
+			writeError(w, http.StatusInternalServerError, "internal", "storage salah satu disk hilang")
+			return
+		}
+		cfg.Disks = append(cfg.Disks, qemu.Disk{
+			Bus: d.Bus, Position: d.Position, Path: diskPathFor(st.Path, vmid, d.Filename),
+			Format: d.Format, Cache: d.Cache, Readonly: d.Readonly,
+		})
+	}
+	for _, n := range detail.NICs {
+		cfg.NICs = append(cfg.NICs, qemu.NIC{Model: n.Model, Bridge: n.Bridge, VLANTag: n.VLANTag, MAC: n.MAC})
+	}
+	args, err := qemu.Generate(cfg)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_config", err.Error())
+		return
+	}
+	parts := make([]string, len(args))
+	for i, a := range args {
+		parts[i] = shellQuote(a)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"vmid":    vmid,
+		"binary":  args[0],
+		"args":    args[1:],
+		"command": strings.Join(parts, " "),
+		"note":    "pratinjau M4 — proses belum dijalankan (driver runtime di M5)",
+	})
+}
+
+func shellQuote(s string) string {
+	if s == "" {
+		return "''"
+	}
+	if strings.ContainsAny(s, " \t\n\"'\\$`!#&|;()<>*?") {
+		return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+	}
+	return s
+}

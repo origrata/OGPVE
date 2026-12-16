@@ -543,8 +543,9 @@ systemctl status ogpve-agent ogpve-api
 
 ### Fase 1 — MVP single-node VM
 - [x] Auth sesi cookie (Argon2id, login/logout/me, throttle login, seed admin pertama), user/role dasar — audit log penuh & RBAC per-path menyusul
-- [ ] Storage `dir` (+LVM thin bila waktu cukup): daftar, upload ISO
-- [ ] VM CRUD + QEMU driver dasar: create/start/stop/shutdown/reset, BIOS, cloud-init
+- [x] Storage `dir`: buat/list/hapus pool, upload ISO streaming + SHA-256 (M4); LVM thin menyusul
+- [x] VM CRUD config (M4) + generator argumen QEMU murni & teruji (`internal/qemu`), preview via `GET /vms/{vmid}/qemu-args`
+- [ ] Driver QEMU runtime (M5): create/start/stop/shutdown/reset, BIOS/UEFI, cloud-init ISO, console
 - [x] Mesin task (M3): antrean DB + worker agent, kunci resource, progres/log/cancel, stream WS, halaman Tasks — diuji end-to-end dengan task `node.inventory.refresh`
 - [ ] Console noVNC via WSS, metrics dasar
 - [ ] Snapshot disk & backup/restore sederhana

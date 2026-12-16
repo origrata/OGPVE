@@ -1,0 +1,452 @@
+package db
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+)
+
+// VM adalah definisi satu mesin virtual (desired state; status aktual diverifikasi M5).
+type VM struct {
+	ID          int64  `json:"id"`
+	VMID        int    `json:"vmid"`
+	Name        string `json:"name"`
+	NodeID      string `json:"node_id"`
+	Status      string `json:"status"`
+	Cores       int    `json:"cores"`
+	MemoryMB    int    `json:"memory_mb"`
+	MachineType string `json:"machine_type"`
+	BIOS        string `json:"bios"`
+	BootOrder   string `json:"boot_order"`
+	Template    bool   `json:"template"`
+	UserID      *int64 `json:"user_id,omitempty"`
+	CreatedAt   string `json:"created_at"`
+	UpdatedAt   string `json:"updated_at"`
+}
+
+// VMDisk adalah satu disk VM pada satu storage.
+type VMDisk struct {
+	ID        int64  `json:"id"`
+	VMID      int64  `json:"vm_id"`
+	StorageID int64  `json:"storage_id"`
+	Bus       string `json:"bus"`
+	Position  int    `json:"position"`
+	SizeGB    int    `json:"size_gb"`
+	Format    string `json:"format"`
+	Filename  string `json:"filename"`
+	Cache     string `json:"cache"`
+	Readonly  bool   `json:"readonly"`
+}
+
+// VMNIC adalah satu antarmuka jaringan VM.
+type VMNIC struct {
+	ID      int64  `json:"id"`
+	VMID    int64  `json:"vm_id"`
+	Model   string `json:"model"`
+	Bridge  string `json:"bridge"`
+	VLANTag *int   `json:"vlan_tag,omitempty"`
+	MAC     string `json:"mac"`
+}
+
+// VMCloudInit adalah konfigurasi cloud-init satu VM (baris opsional).
+type VMCloudInit struct {
+	VMID       int64  `json:"vm_id"`
+	User       string `json:"user"`
+	SSHKeys    string `json:"sshkeys"`
+	IPConfig   string `json:"ipconfig"`
+	Nameserver string `json:"nameserver"`
+}
+
+// VMDetail adalah VM lengkap dengan disk, NIC, dan cloud-init-nya.
+type VMDetail struct {
+	VM        VM           `json:"vm"`
+	Disks     []VMDisk     `json:"disks"`
+	NICs      []VMNIC      `json:"nics"`
+	CloudInit *VMCloudInit `json:"cloudinit,omitempty"`
+}
+
+// NewDisk adalah input disk baru; Position dan Filename dihitung DB (per bus).
+type NewDisk struct {
+	StorageID int64  `json:"storage_id"`
+	Bus       string `json:"bus"`
+	SizeGB    int    `json:"size_gb"`
+	Format    string `json:"format"`
+	Cache     string `json:"cache,omitempty"`
+	Readonly  bool   `json:"readonly,omitempty"`
+}
+
+// NewNIC adalah input NIC baru.
+type NewNIC struct {
+	Model   string `json:"model,omitempty"`
+	Bridge  string `json:"bridge,omitempty"`
+	VLANTag *int   `json:"vlan_tag,omitempty"`
+	MAC     string `json:"mac,omitempty"`
+}
+
+// NewVM adalah input pembuatan VM (VMID dialokasikan DB: mulai 100).
+type NewVM struct {
+	Name        string       `json:"name"`
+	Cores       int          `json:"cores"`
+	MemoryMB    int          `json:"memory_mb"`
+	MachineType string       `json:"machine_type,omitempty"`
+	BIOS        string       `json:"bios,omitempty"`
+	BootOrder   string       `json:"boot_order,omitempty"`
+	UserID      *int64       `json:"-"`
+	Disks       []NewDisk    `json:"disks,omitempty"`
+	NICs        []NewNIC     `json:"nics,omitempty"`
+	CloudInit   *VMCloudInit `json:"cloudinit,omitempty"`
+}
+
+const vmColumns = `id, vmid, name, node_id, status, cores, memory_mb, machine_type, bios, boot_order, template, user_id, created_at, updated_at`
+
+func scanVM(row interface{ Scan(dest ...any) error }) (VM, error) {
+	var v VM
+	var tmpl int
+	err := row.Scan(&v.ID, &v.VMID, &v.Name, &v.NodeID, &v.Status, &v.Cores, &v.MemoryMB,
+		&v.MachineType, &v.BIOS, &v.BootOrder, &tmpl, &v.UserID, &v.CreatedAt, &v.UpdatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return VM{}, ErrNotFound
+	}
+	v.Template = tmpl != 0
+	return v, err
+}
+
+func diskFilename(bus string, pos int, format string) string {
+	return fmt.Sprintf("disk-%s%d.%s", bus, pos, format)
+}
+
+// CreateVM membuat VM + disk + NIC + cloud-init dalam satu transaksi.
+// VMID = max(vmid)+1 (mulai 100) di dalam transaksi yang sama.
+func (s *Store) CreateVM(ctx context.Context, in NewVM) (VMDetail, error) {
+	if in.MachineType == "" {
+		in.MachineType = "q35"
+	}
+	if in.BIOS == "" {
+		in.BIOS = "seabios"
+	}
+	if in.BootOrder == "" {
+		in.BootOrder = "disk"
+	}
+	if in.Cores <= 0 {
+		in.Cores = 1
+	}
+	if in.MemoryMB <= 0 {
+		in.MemoryMB = 512
+	}
+
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return VMDetail{}, err
+	}
+	defer tx.Rollback() // nol bila sudah Commit
+
+	res, err := tx.ExecContext(ctx, `
+		INSERT INTO vms(vmid, name, cores, memory_mb, machine_type, bios, boot_order, user_id)
+		VALUES ((SELECT COALESCE(MAX(vmid), 99) + 1 FROM vms), ?, ?, ?, ?, ?, ?, ?)`,
+		in.Name, in.Cores, in.MemoryMB, in.MachineType, in.BIOS, in.BootOrder, in.UserID)
+	if err != nil {
+		return VMDetail{}, err
+	}
+	vmInternalID, err := res.LastInsertId()
+	if err != nil {
+		return VMDetail{}, err
+	}
+
+	posByBus := map[string]int{}
+	for _, d := range in.Disks {
+		bus := d.Bus
+		if bus == "" {
+			bus = "virtio"
+		}
+		format := d.Format
+		if format == "" {
+			format = "qcow2"
+		}
+		cache := d.Cache
+		if cache == "" {
+			cache = "none"
+		}
+		pos := posByBus[bus]
+		posByBus[bus] = pos + 1
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO vm_disks(vm_id, storage_id, bus, position, size_gb, format, filename, cache, readonly)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			vmInternalID, d.StorageID, bus, pos, d.SizeGB, format, diskFilename(bus, pos, format), cache, boolToInt(d.Readonly)); err != nil {
+			return VMDetail{}, err
+		}
+	}
+	for _, n := range in.NICs {
+		if err := insertNIC(ctx, tx, vmInternalID, n); err != nil {
+			return VMDetail{}, err
+		}
+	}
+	if in.CloudInit != nil {
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO vm_cloudinit(vm_id, user, sshkeys, ipconfig, nameserver) VALUES (?, ?, ?, ?, ?)`,
+			vmInternalID, in.CloudInit.User, in.CloudInit.SSHKeys, in.CloudInit.IPConfig, in.CloudInit.Nameserver); err != nil {
+			return VMDetail{}, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return VMDetail{}, err
+	}
+
+	vm, err := scanVM(s.DB.QueryRowContext(ctx, `SELECT `+vmColumns+` FROM vms WHERE id = ?`, vmInternalID))
+	if err != nil {
+		return VMDetail{}, err
+	}
+	return s.vmDetail(ctx, vm)
+}
+
+type execer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
+func insertNIC(ctx context.Context, ex execer, vmInternalID int64, n NewNIC) error {
+	model := n.Model
+	if model == "" {
+		model = "virtio-net-pci"
+	}
+	bridge := n.Bridge
+	if bridge == "" {
+		bridge = "vmbr0"
+	}
+	_, err := ex.ExecContext(ctx,
+		`INSERT INTO vm_nics(vm_id, model, bridge, vlan_tag, mac) VALUES (?, ?, ?, ?, ?)`,
+		vmInternalID, model, bridge, n.VLANTag, n.MAC)
+	return err
+}
+
+func boolToInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// GetVM mengambil detail VM berdasarkan nomor VMID publik.
+func (s *Store) GetVM(ctx context.Context, vmid int) (VMDetail, error) {
+	vm, err := scanVM(s.DB.QueryRowContext(ctx, `SELECT `+vmColumns+` FROM vms WHERE vmid = ?`, vmid))
+	if err != nil {
+		return VMDetail{}, err
+	}
+	return s.vmDetail(ctx, vm)
+}
+
+func (s *Store) vmDetail(ctx context.Context, vm VM) (VMDetail, error) {
+	detail := VMDetail{VM: vm, Disks: []VMDisk{}, NICs: []VMNIC{}}
+
+	rows, err := s.DB.QueryContext(ctx,
+		`SELECT id, vm_id, storage_id, bus, position, size_gb, format, filename, cache, readonly
+		 FROM vm_disks WHERE vm_id = ? ORDER BY bus, position`, vm.ID)
+	if err != nil {
+		return VMDetail{}, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var d VMDisk
+		var ro int
+		if err := rows.Scan(&d.ID, &d.VMID, &d.StorageID, &d.Bus, &d.Position, &d.SizeGB, &d.Format, &d.Filename, &d.Cache, &ro); err != nil {
+			return VMDetail{}, err
+		}
+		d.Readonly = ro != 0
+		detail.Disks = append(detail.Disks, d)
+	}
+	if err := rows.Err(); err != nil {
+		return VMDetail{}, err
+	}
+	rows.Close()
+
+	nrows, err := s.DB.QueryContext(ctx,
+		`SELECT id, vm_id, model, bridge, vlan_tag, mac FROM vm_nics WHERE vm_id = ? ORDER BY id`, vm.ID)
+	if err != nil {
+		return VMDetail{}, err
+	}
+	defer nrows.Close()
+	for nrows.Next() {
+		var n VMNIC
+		if err := nrows.Scan(&n.ID, &n.VMID, &n.Model, &n.Bridge, &n.VLANTag, &n.MAC); err != nil {
+			return VMDetail{}, err
+		}
+		detail.NICs = append(detail.NICs, n)
+	}
+	if err := nrows.Err(); err != nil {
+		return VMDetail{}, err
+	}
+	nrows.Close()
+
+	var ci VMCloudInit
+	err = s.DB.QueryRowContext(ctx,
+		`SELECT vm_id, user, sshkeys, ipconfig, nameserver FROM vm_cloudinit WHERE vm_id = ?`, vm.ID).
+		Scan(&ci.VMID, &ci.User, &ci.SSHKeys, &ci.IPConfig, &ci.Nameserver)
+	if err == nil {
+		detail.CloudInit = &ci
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return VMDetail{}, err
+	}
+	return detail, nil
+}
+
+// ListVMs memuat semua VM (ringkas, tanpa disk/nic) urut VMID.
+func (s *Store) ListVMs(ctx context.Context) ([]VM, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT `+vmColumns+` FROM vms ORDER BY vmid`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []VM{}
+	for rows.Next() {
+		v, err := scanVM(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
+// UpdateVMConfig mengubah field konfigurasi dasar (+ cloud-init bila diberikan).
+func (s *Store) UpdateVMConfig(ctx context.Context, vmid int, in NewVM) (VMDetail, error) {
+	detail, err := s.GetVM(ctx, vmid)
+	if err != nil {
+		return VMDetail{}, err
+	}
+	res, err := s.DB.ExecContext(ctx, `
+		UPDATE vms SET name = ?, cores = ?, memory_mb = ?, machine_type = ?, bios = ?, boot_order = ?,
+			updated_at = datetime('now') WHERE vmid = ?`,
+		in.Name, in.Cores, in.MemoryMB, in.MachineType, in.BIOS, in.BootOrder, vmid)
+	if err != nil {
+		return VMDetail{}, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return VMDetail{}, ErrNotFound
+	}
+	if in.CloudInit != nil {
+		_, err := s.DB.ExecContext(ctx, `
+			INSERT INTO vm_cloudinit(vm_id, user, sshkeys, ipconfig, nameserver) VALUES (?, ?, ?, ?, ?)
+			ON CONFLICT(vm_id) DO UPDATE SET user = excluded.user, sshkeys = excluded.sshkeys,
+				ipconfig = excluded.ipconfig, nameserver = excluded.nameserver`,
+			detail.VM.ID, in.CloudInit.User, in.CloudInit.SSHKeys, in.CloudInit.IPConfig, in.CloudInit.Nameserver)
+		if err != nil {
+			return VMDetail{}, err
+		}
+	}
+	return s.GetVM(ctx, vmid)
+}
+
+// DeleteVM menghapus VM (cascade disk/nic/cloudinit) dan mengembalikan detail terakhirnya
+// agar pemanggil bisa membersihkan berkas disk.
+func (s *Store) DeleteVM(ctx context.Context, vmid int) (VMDetail, error) {
+	detail, err := s.GetVM(ctx, vmid)
+	if err != nil {
+		return VMDetail{}, err
+	}
+	if _, err := s.DB.ExecContext(ctx, `DELETE FROM vms WHERE vmid = ?`, vmid); err != nil {
+		return VMDetail{}, err
+	}
+	return detail, nil
+}
+
+// AddDisk menambah disk ke VM yang ada (posisi berikutnya per bus).
+func (s *Store) AddDisk(ctx context.Context, vmid int, d NewDisk) (VMDisk, error) {
+	detail, err := s.GetVM(ctx, vmid)
+	if err != nil {
+		return VMDisk{}, err
+	}
+	bus := d.Bus
+	if bus == "" {
+		bus = "virtio"
+	}
+	format := d.Format
+	if format == "" {
+		format = "qcow2"
+	}
+	cache := d.Cache
+	if cache == "" {
+		cache = "none"
+	}
+	pos := 0
+	for _, existing := range detail.Disks {
+		if existing.Bus == bus {
+			pos++
+		}
+	}
+	res, err := s.DB.ExecContext(ctx, `
+		INSERT INTO vm_disks(vm_id, storage_id, bus, position, size_gb, format, filename, cache, readonly)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		detail.VM.ID, d.StorageID, bus, pos, d.SizeGB, format, diskFilename(bus, pos, format), cache, boolToInt(d.Readonly))
+	if err != nil {
+		return VMDisk{}, err
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return VMDisk{}, err
+	}
+	updated, err := s.GetVM(ctx, vmid)
+	if err != nil {
+		return VMDisk{}, err
+	}
+	for _, disk := range updated.Disks {
+		if disk.ID == id {
+			return disk, nil
+		}
+	}
+	return VMDisk{}, ErrNotFound
+}
+
+// DeleteDisk menghapus satu disk dan mengembalikan barisnya (untuk bersih-bersih berkas).
+func (s *Store) DeleteDisk(ctx context.Context, vmid int, diskID int64) (VMDisk, error) {
+	detail, err := s.GetVM(ctx, vmid)
+	if err != nil {
+		return VMDisk{}, err
+	}
+	var target *VMDisk
+	for i := range detail.Disks {
+		if detail.Disks[i].ID == diskID {
+			target = &detail.Disks[i]
+		}
+	}
+	if target == nil {
+		return VMDisk{}, ErrNotFound
+	}
+	if _, err := s.DB.ExecContext(ctx, `DELETE FROM vm_disks WHERE id = ?`, diskID); err != nil {
+		return VMDisk{}, err
+	}
+	return *target, nil
+}
+
+// AddNIC menambah NIC ke VM.
+func (s *Store) AddNIC(ctx context.Context, vmid int, n NewNIC) (VMNIC, error) {
+	detail, err := s.GetVM(ctx, vmid)
+	if err != nil {
+		return VMNIC{}, err
+	}
+	if err := insertNIC(ctx, s.DB, detail.VM.ID, n); err != nil {
+		return VMNIC{}, err
+	}
+	updated, err := s.GetVM(ctx, vmid)
+	if err != nil {
+		return VMNIC{}, err
+	}
+	if len(updated.NICs) == 0 {
+		return VMNIC{}, ErrNotFound
+	}
+	return updated.NICs[len(updated.NICs)-1], nil
+}
+
+// DeleteNIC menghapus satu NIC.
+func (s *Store) DeleteNIC(ctx context.Context, vmid int, nicID int64) error {
+	detail, err := s.GetVM(ctx, vmid)
+	if err != nil {
+		return err
+	}
+	res, err := s.DB.ExecContext(ctx, `DELETE FROM vm_nics WHERE id = ? AND vm_id = ?`, nicID, detail.VM.ID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
