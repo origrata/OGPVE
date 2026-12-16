@@ -168,6 +168,15 @@ export const api = {
     }),
   deleteSchedule: (vmid: number, scheduleId: number) =>
     request<{ status: string }>(`/api/v1/vms/${vmid}/schedules/${scheduleId}`, { method: 'DELETE' }),
+  vmGuestInfo: (vmid: number) =>
+    request<{
+      vmid: number
+      available: boolean
+      hostname: string
+      os_name: string
+      interfaces: { name: string; mac?: string; ips: string[] }[]
+      updated_at: string | null
+    }>(`/api/v1/vms/${vmid}/guest-info`),
   vmMetrics: (vmid: number, limit = 120) =>
     request<{ vmid: number; latest: MetricPoint | null; points: MetricPoint[] }>(
       `/api/v1/vms/${vmid}/metrics?limit=${limit}`,
@@ -340,4 +349,5 @@ export interface VMCreateInput {
   machine_type?: string
   disks: { storage_id: number; bus: string; size_gb: number; format: string }[]
   nics: { bridge: string }[]
+  cloudinit?: { user: string; sshkeys: string; ipconfig: string; nameserver: string; packages: string }
 }

@@ -166,6 +166,7 @@ func (c *Collector) collectVM(ctx context.Context, vm db.VM, now time.Time) {
 	}
 	cancel()
 	_ = client.Close()
+	c.collectGuestInfo(ctx, vm)
 
 	c.mu.Lock()
 	prev, hadPrev := c.last[vm.VMID]

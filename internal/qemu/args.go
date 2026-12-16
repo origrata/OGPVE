@@ -51,6 +51,9 @@ type Config struct {
 	// Firmware UEFI:
 	OVMFCodePath string
 	UEFIVarsPath string // salinan per-VM yang boleh ditulis QEMU
+	// GuestAgent memasang kanal virtio-serial org.qemu.guest_agent.0 dengan
+	// socket di RunDir (dipakai QMP guest-* untuk IP/hostname/OS guest).
+	GuestAgent bool
 	// Runtime (diisi driver):
 	RunDir    string // folder pidfile+qmp socket; "" -> /run/ogpve/qemu
 	VNCPort   int    // port TCP VNC yang diinginkan (>=5900); nilai <5900 ditafsir display langsung; 0 = display none
@@ -211,6 +214,15 @@ func Generate(cfg Config) ([]string, error) {
 		args = append(args, "-display", "none", "-vnc", fmt.Sprintf("127.0.0.1:%d", display))
 	} else {
 		args = append(args, "-display", "none")
+	}
+
+	// Guest agent channel (virtio-serial + socket QGA per VM)
+	if cfg.GuestAgent {
+		args = append(args,
+			"-device", "virtio-serial-pci,id=virtio-serial0",
+			"-chardev", fmt.Sprintf("socket,id=charchannel0,path=%s/%d.qga.sock,server=on,wait=off", runDir, cfg.VMID),
+			"-device", "virtserialport,bus=virtio-serial0.0,nr=1,chardev=charchannel0,id=channel0,name=org.qemu.guest_agent.0",
+		)
 	}
 
 	// Runtime agent (pidfile + QMP untuk driver M5; tetap ditulis pada preview M4)

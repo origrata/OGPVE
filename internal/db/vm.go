@@ -57,6 +57,7 @@ type VMCloudInit struct {
 	SSHKeys    string `json:"sshkeys"`
 	IPConfig   string `json:"ipconfig"`
 	Nameserver string `json:"nameserver"`
+	Packages   string `json:"packages,omitempty"` // satu paket per baris (cloud-init `packages:`)
 }
 
 // VMDetail adalah VM lengkap dengan disk, NIC, dan cloud-init-nya.
@@ -191,8 +192,8 @@ func (s *Store) CreateVM(ctx context.Context, in NewVM) (VMDetail, error) {
 	}
 	if in.CloudInit != nil {
 		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO vm_cloudinit(vm_id, user, sshkeys, ipconfig, nameserver) VALUES (?, ?, ?, ?, ?)`,
-			vmInternalID, in.CloudInit.User, in.CloudInit.SSHKeys, in.CloudInit.IPConfig, in.CloudInit.Nameserver); err != nil {
+			`INSERT INTO vm_cloudinit(vm_id, user, sshkeys, ipconfig, nameserver, packages) VALUES (?, ?, ?, ?, ?, ?)`,
+			vmInternalID, in.CloudInit.User, in.CloudInit.SSHKeys, in.CloudInit.IPConfig, in.CloudInit.Nameserver, in.CloudInit.Packages); err != nil {
 			return VMDetail{}, err
 		}
 	}
@@ -286,8 +287,8 @@ func (s *Store) vmDetail(ctx context.Context, vm VM) (VMDetail, error) {
 
 	var ci VMCloudInit
 	err = s.DB.QueryRowContext(ctx,
-		`SELECT vm_id, user, sshkeys, ipconfig, nameserver FROM vm_cloudinit WHERE vm_id = ?`, vm.ID).
-		Scan(&ci.VMID, &ci.User, &ci.SSHKeys, &ci.IPConfig, &ci.Nameserver)
+		`SELECT vm_id, user, sshkeys, ipconfig, nameserver, packages FROM vm_cloudinit WHERE vm_id = ?`, vm.ID).
+		Scan(&ci.VMID, &ci.User, &ci.SSHKeys, &ci.IPConfig, &ci.Nameserver, &ci.Packages)
 	if err == nil {
 		detail.CloudInit = &ci
 	} else if !errors.Is(err, sql.ErrNoRows) {
@@ -332,10 +333,10 @@ func (s *Store) UpdateVMConfig(ctx context.Context, vmid int, in NewVM) (VMDetai
 	}
 	if in.CloudInit != nil {
 		_, err := s.DB.ExecContext(ctx, `
-			INSERT INTO vm_cloudinit(vm_id, user, sshkeys, ipconfig, nameserver) VALUES (?, ?, ?, ?, ?)
+			INSERT INTO vm_cloudinit(vm_id, user, sshkeys, ipconfig, nameserver, packages) VALUES (?, ?, ?, ?, ?, ?)
 			ON CONFLICT(vm_id) DO UPDATE SET user = excluded.user, sshkeys = excluded.sshkeys,
-				ipconfig = excluded.ipconfig, nameserver = excluded.nameserver`,
-			detail.VM.ID, in.CloudInit.User, in.CloudInit.SSHKeys, in.CloudInit.IPConfig, in.CloudInit.Nameserver)
+				ipconfig = excluded.ipconfig, nameserver = excluded.nameserver, packages = excluded.packages`,
+			detail.VM.ID, in.CloudInit.User, in.CloudInit.SSHKeys, in.CloudInit.IPConfig, in.CloudInit.Nameserver, in.CloudInit.Packages)
 		if err != nil {
 			return VMDetail{}, err
 		}

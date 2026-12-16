@@ -20,6 +20,7 @@ type Config struct {
 	SSHKeys    string // satu kunci per baris
 	IPConfig   string // "dhcp" (default) atau YAML network-config mentah
 	Nameserver string
+	Packages   string // satu paket apt per baris (cloud-init `packages:`)
 }
 
 // sanitizeYAMLValue membuang karakter baris-baru dari nilai skalar agar tidak
@@ -52,6 +53,12 @@ func RenderUserData(cfg Config) string {
 			}
 		}
 	}
+	if pkgs := sshKeyLines(cfg.Packages); len(pkgs) > 0 {
+		b.WriteString("packages:\n")
+		for _, p := range pkgs {
+			fmt.Fprintf(&b, "  - %s\n", sanitizeYAMLValue(p))
+		}
+	}
 	return b.String()
 }
 
@@ -64,22 +71,28 @@ func RenderMetaData(cfg Config) string {
 	return fmt.Sprintf("instance-id: i-%d\nlocal-hostname: %s\n", cfg.VMID, hostname)
 }
 
-// RenderNetworkConfig menghasilkan network-config (versi 2).
-// IPConfig!="dhcp" diperlakukan sebagai YAML mentah (harus diawali "version:").
+// RenderNetworkConfig menghasilkan network-config (versi 2), atau "" bila
+// tidak perlu menimpa jaringan bawaan image. Untuk DHCP polos kita sengaja
+// tidak menulis berkas: image Ubuntu memakai nama interface prediktif
+// (ens3/enp0s3) yang tidak cocok dengan tebakan "eth0" — menimpanya membuat
+// guest tanpa IP (terbukti di live M10). Bila nameserver diminta, pakai
+// match wildcard "e*" agar semua nama interface e* tercakup.
 func RenderNetworkConfig(cfg Config) string {
 	ip := strings.TrimSpace(cfg.IPConfig)
 	if ip != "" && ip != "dhcp" {
 		return ip + "\n"
 	}
+	ns := sanitizeYAMLValue(cfg.Nameserver)
+	if ns == "" {
+		return ""
+	}
 	var b strings.Builder
-	b.WriteString("version: 2\nethernets:\n  eth0:\n    dhcp4: true\n")
-	if ns := sanitizeYAMLValue(cfg.Nameserver); ns != "" {
-		parts := strings.FieldsFunc(ns, func(r rune) bool { return r == ' ' || r == ',' })
-		if len(parts) > 0 {
-			b.WriteString("    nameservers:\n      addresses:\n")
-			for _, p := range parts {
-				fmt.Fprintf(&b, "        - %s\n", p)
-			}
+	b.WriteString("version: 2\nethernets:\n  id0:\n    match:\n      name: \"e*\"\n    dhcp4: true\n")
+	parts := strings.FieldsFunc(ns, func(r rune) bool { return r == ' ' || r == ',' })
+	if len(parts) > 0 {
+		b.WriteString("    nameservers:\n      addresses:\n")
+		for _, p := range parts {
+			fmt.Fprintf(&b, "        - %s\n", p)
 		}
 	}
 	return b.String()
@@ -112,9 +125,11 @@ func GenerateISO(cfg Config, tool, outPath string) error {
 	defer os.RemoveAll(tmpDir)
 
 	files := map[string]string{
-		"user-data":      RenderUserData(cfg),
-		"meta-data":      RenderMetaData(cfg),
-		"network-config": RenderNetworkConfig(cfg),
+		"user-data": RenderUserData(cfg),
+		"meta-data": RenderMetaData(cfg),
+	}
+	if nc := RenderNetworkConfig(cfg); nc != "" {
+		files["network-config"] = nc
 	}
 	for name, content := range files {
 		if err := os.WriteFile(filepath.Join(tmpDir, name), []byte(content), 0o644); err != nil {
@@ -125,7 +140,10 @@ func GenerateISO(cfg Config, tool, outPath string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	isoArgs := []string{"-output", outPath, "-V", "cidata", "-joliet", "-rock", "-quiet",
-		"user-data", "meta-data", "network-config"}
+		"user-data", "meta-data"}
+	if _, hasNC := files["network-config"]; hasNC {
+		isoArgs = append(isoArgs, "network-config")
+	}
 	if strings.Contains(filepath.Base(tool), "xorriso") {
 		isoArgs = append([]string{"-as", "mkisofs"}, isoArgs...)
 	}

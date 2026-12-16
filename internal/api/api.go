@@ -96,6 +96,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/v1/vms/{vmid}/schedules/{scheduleId}", s.requireAuth(s.handleUpdateSchedule))
 	mux.HandleFunc("DELETE /api/v1/vms/{vmid}/schedules/{scheduleId}", s.requireAuth(s.handleDeleteSchedule))
 	mux.HandleFunc("GET /api/v1/vms/{vmid}/metrics", s.requireAuth(s.handleVMMetrics))
+	mux.HandleFunc("GET /api/v1/vms/{vmid}/guest-info", s.requireAuth(s.handleGuestInfo))
 	mux.HandleFunc("POST /api/v1/containers", s.requireAuth(s.handleCreateContainer))
 	mux.HandleFunc("GET /api/v1/containers", s.requireAuth(s.handleListContainers))
 	mux.HandleFunc("GET /api/v1/containers/{ctid}", s.requireAuth(s.handleGetContainer))

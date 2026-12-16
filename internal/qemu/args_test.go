@@ -144,6 +144,27 @@ func TestGenerateCloudInitDrive(t *testing.T) {
 	contains(t, args, "virtio-blk-pci,drive=cloudinit")
 }
 
+func TestGenerateGuestAgentChannel(t *testing.T) {
+	args, err := Generate(Config{
+		VMID: 106, Name: "qga-vm", Cores: 1, MemoryMB: 512, GuestAgent: true,
+		RunDir: "/tmp/ogpve-qemu",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	contains(t, args, "virtio-serial-pci,id=virtio-serial0")
+	contains(t, args, "socket,id=charchannel0,path=/tmp/ogpve-qemu/106.qga.sock,server=on,wait=off")
+	contains(t, args, "virtserialport,bus=virtio-serial0.0,nr=1,chardev=charchannel0,id=channel0,name=org.qemu.guest_agent.0")
+
+	off, err := Generate(Config{VMID: 107, Name: "tanpa-qga", Cores: 1, MemoryMB: 512})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if countOccurrences(off, "guest_agent") != 0 {
+		t.Fatalf("tanpa GuestAgent tidak boleh ada kanal: %v", off)
+	}
+}
+
 func TestBootOrderArg(t *testing.T) {
 	cases := map[string]string{
 		"":                "",

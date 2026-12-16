@@ -35,6 +35,7 @@ func Build(detail db.VMDetail, storages map[int64]db.Storage, opts Options) (qem
 		MachineType: detail.VM.MachineType, BIOS: detail.VM.BIOS, BootOrder: detail.VM.BootOrder,
 		NetMode: opts.NetMode, RunDir: opts.RunDir, VNCPort: opts.VNCPort, Daemonize: opts.Daemonize,
 		OVMFCodePath: opts.OVMFCode, UEFIVarsPath: opts.UEFIVarsPath, CloudInitISO: opts.CloudInitISO,
+		GuestAgent: true,
 	}
 	for _, d := range detail.Disks {
 		st, ok := storages[d.StorageID]

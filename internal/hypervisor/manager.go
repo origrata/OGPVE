@@ -214,7 +214,7 @@ func (m *Manager) ensureUEFIVars(detail db.VMDetail, storages map[int64]db.Stora
 // Mengembalikan path ISO; kosong bila VM tidak memakainya.
 func (m *Manager) prepareCloudInit(tc *task.Context, detail db.VMDetail) (string, error) {
 	ci := detail.CloudInit
-	if ci == nil || (ci.User == "" && ci.SSHKeys == "" && ci.IPConfig == "" && ci.Nameserver == "") {
+	if ci == nil || (ci.User == "" && ci.SSHKeys == "" && ci.IPConfig == "" && ci.Nameserver == "" && ci.Packages == "") {
 		return "", nil
 	}
 	tool, err := exec.LookPath("genisoimage")
@@ -229,6 +229,7 @@ func (m *Manager) prepareCloudInit(tc *task.Context, detail db.VMDetail) (string
 	cfg := cloudinit.Config{
 		VMID: detail.VM.VMID, Hostname: detail.VM.Name,
 		User: ci.User, SSHKeys: ci.SSHKeys, IPConfig: ci.IPConfig, Nameserver: ci.Nameserver,
+		Packages: ci.Packages,
 	}
 	if err := cloudinit.GenerateISO(cfg, tool, outPath); err != nil {
 		return "", err

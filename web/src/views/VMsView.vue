@@ -53,6 +53,7 @@ const scheduleForm = reactive({
 })
 const metricPoints = ref<MetricPoint[]>([])
 const metricLatest = ref<MetricPoint | null>(null)
+const guestInfo = ref<Awaited<ReturnType<typeof api.vmGuestInfo>> | null>(null)
 const metricMode = ref<'cpu' | 'disk' | 'mem'>('cpu')
 const chartEl = ref<HTMLElement | null>(null)
 let chart: echarts.ECharts | null = null
@@ -67,6 +68,7 @@ const form = reactive({
   disk_size_gb: 10,
   disk_format: 'qcow2',
   bridge: 'vmbr0',
+  packages: 'qemu-guest-agent',
 })
 
 const biosOptions = [
@@ -332,6 +334,17 @@ async function loadMetrics() {
   } catch {
     // metrik bersifat best-effort di UI; kegagalan tidak menutupi detail VM
   }
+  try {
+    guestInfo.value = await api.vmGuestInfo(selected.value.vm.vmid)
+  } catch {
+    guestInfo.value = null
+  }
+}
+
+function guestIPs(): string {
+  if (!guestInfo.value?.available) return '-'
+  const ips = guestInfo.value.interfaces.flatMap((i) => i.ips)
+  return ips.length > 0 ? ips.join(', ') : '-'
 }
 
 function renderMetricChart() {
@@ -503,6 +516,9 @@ async function createVM() {
       boot_order: 'disk',
       disks: [{ storage_id: form.storage_id, bus: 'virtio', size_gb: form.disk_size_gb, format: form.disk_format }],
       nics: [{ bridge: form.bridge || 'vmbr0' }],
+      cloudinit: form.packages.trim()
+        ? { user: '', sshkeys: '', ipconfig: '', nameserver: '', packages: form.packages.split(/[\n,]/).map((s) => s.trim()).filter(Boolean).join('\n') }
+        : undefined,
     })
     message.success(`VM ${detail.vm.vmid} (${detail.vm.name}) dibuat — tekan Start untuk menjalankannya`)
     form.name = ''
@@ -582,6 +598,7 @@ onMounted(() => void loadAll())
         <n-form-item label="Disk GB"><n-input-number v-model:value="form.disk_size_gb" :min="1" style="width: 100px" /></n-form-item>
         <n-form-item label="Format"><n-select v-model:value="form.disk_format" :options="formatOptions" style="width: 110px" /></n-form-item>
         <n-form-item label="Bridge"><n-input v-model:value="form.bridge" style="width: 110px" /></n-form-item>
+        <n-form-item label="Paket cloud-init (pisah koma)"><n-input v-model:value="form.packages" placeholder="qemu-guest-agent" style="width: 220px" /></n-form-item>
         <n-button type="primary" attr-type="submit" :disabled="!form.name.trim()">Buat VM</n-button>
       </n-form>
       <n-text depth="3" style="font-size: 12px">
@@ -657,6 +674,11 @@ onMounted(() => void loadAll())
         <n-descriptions-item label="Disk">{{ selected.disks.map((d) => `${d.bus}${d.position} ${d.size_gb}G ${d.format}`).join(', ') || '-' }}</n-descriptions-item>
         <n-descriptions-item label="NIC">{{ selected.nics.map((n) => `${n.bridge}`).join(', ') || '-' }}</n-descriptions-item>
         <n-descriptions-item label="Jenis">{{ selected.vm.template ? 'Template (tidak bisa di-start; clone untuk menjalankannya)' : 'VM biasa' }}</n-descriptions-item>
+        <n-descriptions-item label="IP guest">{{ guestIPs() }}</n-descriptions-item>
+        <n-descriptions-item label="Hostname guest">
+          {{ guestInfo?.available ? guestInfo.hostname || '-' : '(guest-agent belum merespons)' }}
+        </n-descriptions-item>
+        <n-descriptions-item label="OS guest">{{ guestInfo?.available ? guestInfo.os_name || '-' : '-' }}</n-descriptions-item>
       </n-descriptions>
       <n-text strong style="display: block; margin-bottom: 6px">Pratinjau perintah QEMU (M4)</n-text>
       <pre class="qemu-cmd">{{ qemuCommand }}</pre>

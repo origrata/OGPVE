@@ -10,6 +10,7 @@ import (
 	"ogpve/internal/db"
 	"ogpve/internal/qemu"
 	"ogpve/internal/vmimg"
+	"ogpve/internal/vmplan"
 )
 
 func parseVMID(w http.ResponseWriter, r *http.Request) (int, bool) {
@@ -383,16 +384,7 @@ func (s *Server) handleQemuArgs(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	cfg := qemu.Config{
-		VMID: detail.VM.VMID, Name: detail.VM.Name, Cores: detail.VM.Cores,
-		MemoryMB: detail.VM.MemoryMB, MachineType: detail.VM.MachineType,
-		BIOS: detail.VM.BIOS, BootOrder: detail.VM.BootOrder,
-	}
-	if detail.VM.BIOS == "ovmf" {
-		// Preview M4: path firmware konvensional Ubuntu; salinan VARS per-VM dibuat driver M5.
-		cfg.OVMFCodePath = "/usr/share/OVMF/OVMF_CODE_4M.fd"
-		cfg.UEFIVarsPath = "/var/lib/ogpve/efi/" + strconv.Itoa(vmid) + "_VARS.fd"
-	}
+	storages := map[int64]db.Storage{}
 	for _, d := range detail.Disks {
 		st, err := s.db.GetStorage(r.Context(), d.StorageID)
 		if err != nil {
@@ -400,13 +392,18 @@ func (s *Server) handleQemuArgs(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, "internal", "storage salah satu disk hilang")
 			return
 		}
-		cfg.Disks = append(cfg.Disks, qemu.Disk{
-			Bus: d.Bus, Position: d.Position, Path: diskPathFor(st.Path, vmid, d.Filename),
-			Format: d.Format, Cache: d.Cache, Readonly: d.Readonly,
-		})
+		storages[d.StorageID] = st
 	}
-	for _, n := range detail.NICs {
-		cfg.NICs = append(cfg.NICs, qemu.NIC{Model: n.Model, Bridge: n.Bridge, VLANTag: n.VLANTag, MAC: n.MAC})
+	opts := vmplan.Options{}
+	if detail.VM.BIOS == "ovmf" {
+		// Preview: path firmware konvensional Ubuntu; salinan VARS per-VM dibuat driver saat start.
+		opts.OVMFCode = "/usr/share/OVMF/OVMF_CODE_4M.fd"
+		opts.UEFIVarsPath = "/var/lib/ogpve/efi/" + strconv.Itoa(vmid) + "_VARS.fd"
+	}
+	cfg, err := vmplan.Build(detail, storages, opts)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_config", err.Error())
+		return
 	}
 	args, err := qemu.Generate(cfg)
 	if err != nil {
