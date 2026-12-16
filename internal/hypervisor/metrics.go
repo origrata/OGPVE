@@ -118,7 +118,15 @@ func (c *Collector) collectVM(ctx context.Context, vm db.VM, now time.Time) {
 	pidPath := filepath.Join(c.Manager.runDir(), fmt.Sprintf("%d.pid", vm.VMID))
 	pidBytes, err := os.ReadFile(pidPath)
 	if err != nil {
-		return // belum ada pidfile: VM belum benar-benar diluncurkan
+		// Status DB bilang berjalan tetapi pidfile hilang (QEMU yang mati
+		// membersihkannya; agent sebelumnya bisa mati sebelum menyinkronkan).
+		if os.IsNotExist(err) {
+			c.Manager.setStatus(ctx, vm.VMID, "stopped")
+			c.mu.Lock()
+			delete(c.last, vm.VMID)
+			c.mu.Unlock()
+		}
+		return
 	}
 	pid, err := strconv.Atoi(strings.TrimSpace(string(pidBytes)))
 	if err != nil || pid <= 0 {
@@ -150,6 +158,15 @@ func (c *Collector) collectVM(ctx context.Context, vm db.VM, now time.Time) {
 	var readBytes, writeBytes, guestBytes int64
 	client, err := DialQMP(c.Manager.SocketPath(vm.VMID))
 	if err != nil {
+		// Socket QMP hilang = proses QEMU sudah mati (agent sebelumnya mati
+		// tanpa menyinkronkan status). Pidfile saja tidak dipercaya: pid bisa
+		// dipakai ulang proses lain.
+		if _, statErr := os.Stat(c.Manager.SocketPath(vm.VMID)); os.IsNotExist(statErr) {
+			c.Manager.setStatus(ctx, vm.VMID, "stopped")
+			c.mu.Lock()
+			delete(c.last, vm.VMID)
+			c.mu.Unlock()
+		}
 		return
 	}
 	qctx, cancel := context.WithTimeout(ctx, 5*time.Second)

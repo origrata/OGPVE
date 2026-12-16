@@ -26,6 +26,9 @@ func DialQMP(socketPath string) (*QMPClient, error) {
 		return nil, err
 	}
 	c := &QMPClient{conn: conn, r: bufio.NewReader(conn)}
+	// Handshake wajib berdeadline: server QMP yang sibuk dengan koneksi lain
+	// (atau tak pernah menyapa) tidak boleh menggantung pemanggil selamanya.
+	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
 	// Baris pertama adalah sapaan (greeting) QMP.
 	if _, err := c.readLine(context.Background()); err != nil {
 		_ = conn.Close()
@@ -35,6 +38,7 @@ func DialQMP(socketPath string) (*QMPClient, error) {
 		_ = conn.Close()
 		return nil, fmt.Errorf("negosiasi QMP: %w", err)
 	}
+	_ = conn.SetDeadline(time.Time{})
 	return c, nil
 }
 

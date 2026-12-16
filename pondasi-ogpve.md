@@ -549,7 +549,7 @@ systemctl status ogpve-agent ogpve-api
 - [x] Mesin task (M3): antrean DB + worker agent, kunci resource, progres/log/cancel, stream WS, halaman Tasks — diuji end-to-end dengan task `node.inventory.refresh`
 - [x] Console noVNC via WSS (M5, teruji live)
 - [x] Metrics dasar per VM (M7): collector agent 10 dtk — CPU% dari /proc, disk I/O dari QMP blockstats, memori RSS host + balloon guest; disimpan di `vm_metrics` (retensi 7 hari), ditampilkan sebagai grafik ECharts di detail VM
-- [x] Snapshot disk internal qcow2 (M6a, VM stopped): create/rollback/delete sebagai task; clone penuh; template & convert-to-vm
+- [x] Snapshot disk internal qcow2: create/rollback/delete sebagai task — stopped via qemu-img (M6a), live saat VM running via QMP `blockdev-snapshot-internal-sync` + fsfreeze guest best-effort (M11; rollback/delete tetap stopped); clone penuh; template & convert-to-vm
 - [x] Backup/restore sederhana (M6b): arsip penuh saat VM stopped (metadata.json + disk qcow2) ke storage pilihan, restore membuat VM baru, hapus arsip
 - [x] Jadwal backup + retensi (M9): aturan cron per VM (scheduler API 15 dtk), arsip terjadwal dipangkas otomatis sesuai keep per jadwal; live-backup menyusul
 - [x] Installer script + systemd (M6c): `deploy/install.sh` (idempotent, `--dry-run`, bridge netplan berkonfirmasi, unit agent/API) — uji aktual di node Ubuntu 26.04 fisik/VM khusus menyusul; di mesin dev hanya dry-run

@@ -74,6 +74,11 @@ func (w *Worker) Run(ctx context.Context) {
 		interval = 500 * time.Millisecond
 	}
 	logger := w.logger()
+	if stale, err := w.Store.FailStaleRunningTasks(ctx, w.NodeID); err != nil {
+		logger.Warn("gagal membersihkan task basi saat start", "error", err)
+	} else if stale > 0 {
+		logger.Warn("task basi dari run sebelumnya ditandai error", "count", stale)
+	}
 	logger.Info("task worker mulai", "node_id", w.NodeID, "handlers", len(w.Handlers))
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()

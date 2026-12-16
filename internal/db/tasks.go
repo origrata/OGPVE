@@ -221,6 +221,21 @@ func (s *Store) IsCancelRequested(ctx context.Context, id string) (bool, error) 
 	return v != 0, err
 }
 
+// FailStaleRunningTasks menandai task running milik worker ini (node_id kosong
+// atau sama) sebagai error — dipanggil worker saat start: task yang ditinggalkan
+// agent sebelumnya tidak boleh menggantung selamanya memegang kunci resource.
+func (s *Store) FailStaleRunningTasks(ctx context.Context, nodeID string) (int64, error) {
+	res, err := s.DB.ExecContext(ctx, `
+		UPDATE tasks SET status = 'error',
+			error_msg = 'task terinterupsi: agent restart sebelum selesai',
+			finished_at = datetime('now')
+		WHERE status = 'running' AND (node_id IS NULL OR node_id = '' OR node_id = ?)`, nodeID)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
 // RequestCancel: queued langsung cancelled; running memasang flag kooperatif.
 // Mengembalikan task sesudah perubahan. Task terminal -> ErrTaskTerminal.
 func (s *Store) RequestCancel(ctx context.Context, id string) (Task, error) {

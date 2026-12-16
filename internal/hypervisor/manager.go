@@ -438,6 +438,7 @@ func (m *Manager) qmpAction(tc *task.Context, action string) error {
 		if err := client.Command(qctx, "quit"); err != nil {
 			return err
 		}
+		_ = client.Close() // bebaskan slot koneksi QMP sebelum polling koneksi baru
 		m.waitGone(ctx, p.VMID, 15*time.Second)
 		m.setStatus(ctx, p.VMID, "stopped")
 		tc.Log("guest dimatikan paksa (QMP quit)")
@@ -447,11 +448,18 @@ func (m *Manager) qmpAction(tc *task.Context, action string) error {
 		}
 		tc.Log("powerdown ACPI terkirim; menunggu guest mati (maks %s)", m.shutdownTimeout())
 		tc.Progress(40)
+		// Polling waitGone membuka koneksi QMP baru — koneksi handler ini harus
+		// ditutup dulu agar tidak mengantre di server QMP yang melayani satu
+		// koneksi aktif dalam satu waktu.
+		_ = client.Close()
 		if !m.waitGone(ctx, p.VMID, m.shutdownTimeout()) {
-			tc.LogLevel("warn", "guest tidak mati dalam batas waktu — mengirim quit")
-			qctx2, cancel2 := context.WithTimeout(ctx, 10*time.Second)
-			_ = client.Command(qctx2, "quit")
-			cancel2()
+			tc.LogLevel("warn", "guest tidak mati dalam batas waktu — mengirim quit via koneksi baru")
+			if client2, err := DialQMP(m.SocketPath(p.VMID)); err == nil {
+				qctx2, cancel2 := context.WithTimeout(ctx, 10*time.Second)
+				_ = client2.Command(qctx2, "quit")
+				cancel2()
+				_ = client2.Close()
+			}
 			m.waitGone(ctx, p.VMID, 15*time.Second)
 		}
 		m.setStatus(ctx, p.VMID, "stopped")
@@ -517,13 +525,13 @@ func (m *Manager) handleSnapshotCreate(tc *task.Context) error {
 	if err != nil {
 		return fmt.Errorf("VM %d tidak ditemukan: %w", p.VMID, err)
 	}
-	if err := m.requireStopped(ctx, detail, "snapshot"); err != nil {
-		return err
-	}
 	for _, d := range detail.Disks {
 		if d.Format != "qcow2" {
-			return fmt.Errorf("snapshot M6a hanya mendukung disk qcow2; disk %s berformat %s", d.Filename, d.Format)
+			return fmt.Errorf("snapshot hanya mendukung disk qcow2; disk %s berformat %s", d.Filename, d.Format)
 		}
+	}
+	if detail.VM.Status == "paused" {
+		return fmt.Errorf("snapshot tidak bisa saat VM paused — resume atau stop dulu")
 	}
 	paths, _, err := m.diskPaths(ctx, detail)
 	if err != nil {
@@ -532,6 +540,68 @@ func (m *Manager) handleSnapshotCreate(tc *task.Context) error {
 	if _, err := m.Store.CreateSnapshot(ctx, p.VMID, p.Name, p.Description); err != nil {
 		return fmt.Errorf("daftar snapshot: %w", err)
 	}
+	dropRow := func() { _ = m.Store.DeleteSnapshotRow(ctx, p.VMID, p.Name) }
+
+	if detail.VM.Status == "running" {
+		// Snapshot live: bekukan guest (bila agent ada), snapshot-save internal via QMP, thaw.
+		tc.Log("snapshot live %q pada VM berjalan %d (%d disk qcow2)", p.Name, p.VMID, len(detail.Disks))
+		thaw, frozen, err := m.freezeGuest(ctx, p.VMID)
+		if err != nil {
+			dropRow()
+			return err
+		}
+		defer thaw()
+		if frozen {
+			tc.Log("guest filesystem dibekukan (guest-fsfreeze)")
+		} else {
+			tc.LogLevel("warn", "guest tidak dibekukan (guest-agent absen atau fsfreeze tidak tersedia) — snapshot block-level tetap dibuat; konsistensi filesystem bergantung aplikasi di guest")
+		}
+		tc.Progress(30)
+		client, err := DialQMP(m.SocketPath(p.VMID))
+		if err != nil {
+			dropRow()
+			return fmt.Errorf("hubungi QMP untuk snapshot live: %w", err)
+		}
+		// blockdev-snapshot-internal-sync: sinkron per-device dan tersedia di semua
+		// build QEMU (snapshot-save baru berubah-ubah skemanya antar-versi).
+		sctx, cancel := context.WithTimeout(ctx, 180*time.Second)
+		madeLive := []string{}
+		var snapErr error
+		for i, d := range detail.Disks {
+			deviceID := fmt.Sprintf("drive-%s%d", d.Bus, d.Position)
+			if _, err := client.Execute(sctx, "blockdev-snapshot-internal-sync", map[string]any{
+				"device": deviceID, "name": p.Name,
+			}); err != nil {
+				snapErr = fmt.Errorf("snapshot internal disk %s (%s) gagal: %w", d.Filename, deviceID, err)
+				break
+			}
+			madeLive = append(madeLive, deviceID)
+			tc.Log("snapshot internal %q dibuat pada %s via QMP", p.Name, d.Filename)
+			tc.Progress(30 + (i+1)*60/max(len(detail.Disks), 1))
+		}
+		if snapErr != nil {
+			for _, deviceID := range madeLive {
+				_, _ = client.Execute(sctx, "blockdev-snapshot-delete-internal-sync", map[string]any{
+					"device": deviceID, "name": p.Name,
+				})
+			}
+		}
+		cancel()
+		_ = client.Close()
+		if snapErr != nil {
+			dropRow()
+			return snapErr
+		}
+		tc.Progress(90)
+		tc.Progress(100)
+		return nil
+	}
+
+	// VM stopped: jalur lama per-disk qemu-img.
+	if err := m.requireStopped(ctx, detail, "snapshot"); err != nil {
+		dropRow()
+		return err
+	}
 	tc.Log("snapshot %q pada VM %d (%d disk qcow2)", p.Name, p.VMID, len(detail.Disks))
 	made := []db.VMDisk{}
 	for i, d := range detail.Disks {
@@ -539,7 +609,7 @@ func (m *Manager) handleSnapshotCreate(tc *task.Context) error {
 			for _, done := range made {
 				_ = vmimg.SnapshotDelete(paths[done.ID], p.Name)
 			}
-			_ = m.Store.DeleteSnapshotRow(ctx, p.VMID, p.Name)
+			dropRow()
 			return fmt.Errorf("snapshot disk %s gagal: %w", d.Filename, err)
 		}
 		made = append(made, d)

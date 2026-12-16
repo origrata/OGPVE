@@ -65,6 +65,41 @@ func TestTaskClaimFinishAndLogs(t *testing.T) {
 	}
 }
 
+func TestFailStaleRunningTasksScopedToNode(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+	other := "node-lain"
+	for _, tc := range []dbTaskRow{
+		{"UPID:s:1", "", "running"},
+		{"UPID:s:2", other, "running"},
+		{"UPID:s:3", "", "queued"},
+	} {
+		var nodeID *string
+		if tc.node != "" {
+			nodeID = &tc.node
+		}
+		if err := store.CreateTask(ctx, Task{ID: tc.id, Type: "uji", Status: tc.status, NodeID: nodeID}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	n, err := store.FailStaleRunningTasks(ctx, "node-ini")
+	if err != nil || n != 1 {
+		t.Fatalf("stale = %d err=%v, harap 1 (hanya running tanpa node_id)", n, err)
+	}
+	got, _ := store.GetTask(ctx, "UPID:s:1")
+	if got.Status != TaskError || got.FinishedAt == nil {
+		t.Fatalf("task basi: %+v", got)
+	}
+	got2, _ := store.GetTask(ctx, "UPID:s:2")
+	if got2.Status != TaskRunning {
+		t.Fatalf("task node lain tidak boleh disentuh: %+v", got2)
+	}
+}
+
+type dbTaskRow struct {
+	id, node, status string
+}
+
 func TestRequestCancelQueuedIsImmediate(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()

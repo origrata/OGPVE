@@ -707,7 +707,7 @@ onMounted(() => void loadAll())
       </n-text>
     </n-card>
 
-    <n-card v-if="selected" title="Snapshot (qcow2, VM stopped)" style="margin-top: 16px">
+    <n-card v-if="selected" title="Snapshot (qcow2)" style="margin-top: 16px">
       <template #header-extra>
         <n-button size="small" @click="refreshSnapshots">Muat ulang</n-button>
       </template>
@@ -717,7 +717,7 @@ onMounted(() => void loadAll())
         <n-button
           type="primary"
           attr-type="submit"
-          :disabled="!snapForm.name.trim() || selected.vm.status !== 'stopped'"
+          :disabled="!snapForm.name.trim() || selected.vm.status === 'paused'"
         >
           Buat Snapshot
         </n-button>
@@ -725,7 +725,9 @@ onMounted(() => void loadAll())
       <n-data-table :columns="snapshotColumns" :data="snapshots" :row-key="(row: VMSnapshot) => row.id" size="small" />
       <n-empty v-if="snapshots.length === 0" description="Belum ada snapshot pada VM ini" style="padding: 20px 0" />
       <n-text depth="3" style="display: block; margin-top: 10px; font-size: 12px">
-        Snapshot M6a hanya untuk VM stopped berdisk qcow2. Semua aksi berjalan sebagai task (halaman Tasks).
+        Snapshot internal qcow2: saat VM running dibuat live via QMP (guest filesystem dibekukan bila guest-agent tersedia;
+        tanpa guest-agent snapshot hanya konsisten di level block). Rollback & hapus snapshot tetap membutuhkan VM stopped.
+        Semua aksi berjalan sebagai task (halaman Tasks).
       </n-text>
     </n-card>
 

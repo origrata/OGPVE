@@ -13,6 +13,31 @@ import (
 
 // Server QMP palsu: greeting -> terima qmp_capabilities -> event perantara ->
 // jawab query-status. Menguji framing JSON-lines client kami.
+func TestDialQMPTimesOutWithoutGreeting(t *testing.T) {
+	sock := filepath.Join(t.TempDir(), "silent.qmp")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		time.Sleep(30 * time.Second) // tidak pernah menyapa
+	}()
+	start := time.Now()
+	_, err = DialQMP(sock)
+	if err == nil {
+		t.Fatal("handshake tanpa greeting harus gagal")
+	}
+	if elapsed := time.Since(start); elapsed > 8*time.Second {
+		t.Fatalf("DialQMP menggantung %v, harus timeout ~5 dtk", elapsed)
+	}
+}
+
 func TestQMPClientAgainstFakeServer(t *testing.T) {
 	sock := filepath.Join(t.TempDir(), "fake.qmp")
 	ln, err := net.Listen("unix", sock)

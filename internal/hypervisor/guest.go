@@ -107,6 +107,51 @@ func isLoopbackOrInvalid(s string) bool {
 	return ip == nil || ip.IsLoopback()
 }
 
+// freezeGuest membekukan filesystem guest lewat QGA (guest-fsync lalu
+// guest-fsfreeze) untuk snapshot live yang konsisten. Mengembalikan fungsi
+// thaw dan tanda apakah agent benar-benar merespons. Bila socket tidak bisa
+// dibuka (guest-agent belum terpasang), frozen=false tanpa error — pemanggil
+// mencatatnya sebagai peringatan dan melanjutkan tanpa freeze.
+func (m *Manager) freezeGuest(ctx context.Context, vmid int) (thaw func(), frozen bool, err error) {
+	noop := func() {}
+	client, err := DialQGA(m.GuestSocketPath(vmid))
+	if err != nil {
+		return noop, false, nil
+	}
+	fctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	// guest-fsfreeze sendiri menyinkronkan filesystem sebelum membekukan
+	// (guest-fsync sudah tidak ada di qemu-ga baru — jangan bergantung padanya).
+	// Bila perintahnya tidak tersedia di build qemu-ga guest (CommandNotFound
+	// terbukti di Ubuntu 26.04), lanjut tanpa freeze: snapshot QMP tetap
+	// membuat snapshot block-level yang konsisten terhadap crash, hanya
+	// konsistensi filesystem aplikasi yang tidak dijamin. Bila eksekusi
+	// freeze-nya timeout (perintah mungkin sudah terkirim dan guest terlanjur
+	// beku), usahakan guest-thaw pemulihan agar guest tidak tertinggal beku.
+	if _, err := client.Execute(fctx, "guest-fsfreeze"); err != nil {
+		_ = client.Close()
+		if c2, derr := DialQGA(m.GuestSocketPath(vmid)); derr == nil {
+			tctx, tcancel := context.WithTimeout(context.Background(), 10*time.Second)
+			_, _ = c2.Execute(tctx, "guest-thaw")
+			tcancel()
+			_ = c2.Close()
+		}
+		return noop, false, nil
+	}
+	_ = client.Close()
+	thawFn := func() {
+		c2, err := DialQGA(m.GuestSocketPath(vmid))
+		if err != nil {
+			return
+		}
+		defer c2.Close()
+		tctx, tcancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer tcancel()
+		_, _ = c2.Execute(tctx, "guest-thaw")
+	}
+	return thawFn, true, nil
+}
+
 // collectGuestInfo menanyai guest-agent langsung lewat socket kanalnya;
 // hasil apa pun yang berhasil didapat disimpan sebagai cache DB.
 func (c *Collector) collectGuestInfo(ctx context.Context, vm db.VM) {
