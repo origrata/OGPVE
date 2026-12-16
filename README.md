@@ -10,14 +10,17 @@ Dokumen utama:
 
 ## Status
 
-Fase 0/M0–M4 selesai: skeleton dua binary, SQLite+migrasi, agent info node read-only
+Fase 0/M0–M5 selesai: skeleton dua binary, SQLite+migrasi, agent info node read-only
 (CPU/RAM/disk/uptime, cek `/dev/kvm`, deteksi OS, versi paket scope CVE), API yang
 mengambil info itu dari agent, **login admin (Argon2id + cookie sesi)**, **frontend Vue 3
-ter-embed** (dashboard, Tasks, Storage, Virtual Machines), **mesin task** (antrean DB,
-worker agent, kunci resource, progres+log, cancel kooperatif, stream WebSocket),
-**storage `dir` + upload ISO (streaming+SHA-256)**, dan **CRUD VM + generator argumen
-QEMU** yang teruji (pratinjau lewat `GET /api/v1/vms/{vmid}/qemu-args`).
-Menjalankan VM sungguhan adalah M5 berikutnya.
+ter-embed** (dashboard, Tasks, Storage, Virtual Machines, Console noVNC), **mesin task**
+(antrean DB, worker agent, kunci resource, progres+log, cancel kooperatif, stream WebSocket),
+**storage `dir` + upload ISO/import (streaming+SHA-256, deteksi format dari magic bytes)**,
+CRUD VM + **generator argumen QEMU**, dan **runtime hypervisor**: agent meluncurkan
+`qemu-system` sungguhan (QMP, OVMF per-VM, ISO cloud-init, jaringan bridge bila
+bridge+helper tersedia bila tidak fallback user-mode dengan peringatan), lifecycle
+start/stop/shutdown/reset/suspend/resume sebagai task, dan console VNC lewat proxy
+WebSocket. Teruji live: boot Ubuntu 26.04 minimal cloud image (UEFI) di KVM.
 
 ## Menjalankan di mesin dev
 

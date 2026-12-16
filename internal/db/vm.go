@@ -27,16 +27,17 @@ type VM struct {
 
 // VMDisk adalah satu disk VM pada satu storage.
 type VMDisk struct {
-	ID        int64  `json:"id"`
-	VMID      int64  `json:"vm_id"`
-	StorageID int64  `json:"storage_id"`
-	Bus       string `json:"bus"`
-	Position  int    `json:"position"`
-	SizeGB    int    `json:"size_gb"`
-	Format    string `json:"format"`
-	Filename  string `json:"filename"`
-	Cache     string `json:"cache"`
-	Readonly  bool   `json:"readonly"`
+	ID           int64  `json:"id"`
+	VMID         int64  `json:"vm_id"`
+	StorageID    int64  `json:"storage_id"`
+	Bus          string `json:"bus"`
+	Position     int    `json:"position"`
+	SizeGB       int    `json:"size_gb"`
+	Format       string `json:"format"`
+	Filename     string `json:"filename"`
+	Cache        string `json:"cache"`
+	Readonly     bool   `json:"readonly"`
+	SourceFileID *int64 `json:"source_file_id,omitempty"` // asal import (storage_files), bila hasil salinan
 }
 
 // VMNIC adalah satu antarmuka jaringan VM.
@@ -67,13 +68,16 @@ type VMDetail struct {
 }
 
 // NewDisk adalah input disk baru; Position dan Filename dihitung DB (per bus).
+// SourceFileID>0 berarti salin isi berkas import tersebut sebagai isi disk awal
+// (ukuran pada berkas sumber yang dipakai; SizeGB diabaikan untuk salinan).
 type NewDisk struct {
-	StorageID int64  `json:"storage_id"`
-	Bus       string `json:"bus"`
-	SizeGB    int    `json:"size_gb"`
-	Format    string `json:"format"`
-	Cache     string `json:"cache,omitempty"`
-	Readonly  bool   `json:"readonly,omitempty"`
+	StorageID    int64  `json:"storage_id"`
+	Bus          string `json:"bus"`
+	SizeGB       int    `json:"size_gb"`
+	Format       string `json:"format"`
+	Cache        string `json:"cache,omitempty"`
+	Readonly     bool   `json:"readonly,omitempty"`
+	SourceFileID int64  `json:"source_file_id,omitempty"`
 }
 
 // NewNIC adalah input NIC baru.
@@ -169,10 +173,14 @@ func (s *Store) CreateVM(ctx context.Context, in NewVM) (VMDetail, error) {
 		}
 		pos := posByBus[bus]
 		posByBus[bus] = pos + 1
+		var srcID any
+		if d.SourceFileID > 0 {
+			srcID = d.SourceFileID
+		}
 		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO vm_disks(vm_id, storage_id, bus, position, size_gb, format, filename, cache, readonly)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			vmInternalID, d.StorageID, bus, pos, d.SizeGB, format, diskFilename(bus, pos, format), cache, boolToInt(d.Readonly)); err != nil {
+			INSERT INTO vm_disks(vm_id, storage_id, bus, position, size_gb, format, filename, cache, readonly, source_file_id)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			vmInternalID, d.StorageID, bus, pos, d.SizeGB, format, diskFilename(bus, pos, format), cache, boolToInt(d.Readonly), srcID); err != nil {
 			return VMDetail{}, err
 		}
 	}
@@ -238,7 +246,7 @@ func (s *Store) vmDetail(ctx context.Context, vm VM) (VMDetail, error) {
 	detail := VMDetail{VM: vm, Disks: []VMDisk{}, NICs: []VMNIC{}}
 
 	rows, err := s.DB.QueryContext(ctx,
-		`SELECT id, vm_id, storage_id, bus, position, size_gb, format, filename, cache, readonly
+		`SELECT id, vm_id, storage_id, bus, position, size_gb, format, filename, cache, readonly, source_file_id
 		 FROM vm_disks WHERE vm_id = ? ORDER BY bus, position`, vm.ID)
 	if err != nil {
 		return VMDetail{}, err
@@ -247,7 +255,7 @@ func (s *Store) vmDetail(ctx context.Context, vm VM) (VMDetail, error) {
 	for rows.Next() {
 		var d VMDisk
 		var ro int
-		if err := rows.Scan(&d.ID, &d.VMID, &d.StorageID, &d.Bus, &d.Position, &d.SizeGB, &d.Format, &d.Filename, &d.Cache, &ro); err != nil {
+		if err := rows.Scan(&d.ID, &d.VMID, &d.StorageID, &d.Bus, &d.Position, &d.SizeGB, &d.Format, &d.Filename, &d.Cache, &ro, &d.SourceFileID); err != nil {
 			return VMDetail{}, err
 		}
 		d.Readonly = ro != 0
@@ -372,10 +380,14 @@ func (s *Store) AddDisk(ctx context.Context, vmid int, d NewDisk) (VMDisk, error
 			pos++
 		}
 	}
+	var srcID any
+	if d.SourceFileID > 0 {
+		srcID = d.SourceFileID
+	}
 	res, err := s.DB.ExecContext(ctx, `
-		INSERT INTO vm_disks(vm_id, storage_id, bus, position, size_gb, format, filename, cache, readonly)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		detail.VM.ID, d.StorageID, bus, pos, d.SizeGB, format, diskFilename(bus, pos, format), cache, boolToInt(d.Readonly))
+		INSERT INTO vm_disks(vm_id, storage_id, bus, position, size_gb, format, filename, cache, readonly, source_file_id)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		detail.VM.ID, d.StorageID, bus, pos, d.SizeGB, format, diskFilename(bus, pos, format), cache, boolToInt(d.Readonly), srcID)
 	if err != nil {
 		return VMDisk{}, err
 	}
@@ -414,6 +426,19 @@ func (s *Store) DeleteDisk(ctx context.Context, vmid int, diskID int64) (VMDisk,
 		return VMDisk{}, err
 	}
 	return *target, nil
+}
+
+// SetVMStatus memperbarui status VM (disinkron driver runtime dari QMP/proses).
+func (s *Store) SetVMStatus(ctx context.Context, vmid int, status string) error {
+	res, err := s.DB.ExecContext(ctx,
+		`UPDATE vms SET status = ?, updated_at = datetime('now') WHERE vmid = ?`, status, vmid)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // AddNIC menambah NIC ke VM.

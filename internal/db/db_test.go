@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"path/filepath"
+	"sync"
 	"testing"
 )
 
@@ -32,5 +33,30 @@ func TestOpenMigrateIdempotentAndUpsert(t *testing.T) {
 	}
 	if n != 1 {
 		t.Fatalf("baris nodes = %d, harap 1 (upsert)", n)
+	}
+}
+
+// API+agent start bersamaan membuka DB yang sama (kasus nyata M5 live test):
+// semua Open konkuren harus akhirnya berhasil (retry), tidak ada yang exit.
+func TestOpenConcurrentSameFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "race.db")
+	var wg sync.WaitGroup
+	errs := make(chan error, 8)
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			store, err := Open(path)
+			if err != nil {
+				errs <- err
+				return
+			}
+			_ = store.Close()
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatalf("Open konkuren gagal: %v", err)
 	}
 }

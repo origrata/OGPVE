@@ -17,6 +17,7 @@ import (
 
 	"ogpve/internal/config"
 	"ogpve/internal/db"
+	"ogpve/internal/hypervisor"
 	"ogpve/internal/nodeinfo"
 	"ogpve/internal/task"
 )
@@ -27,6 +28,9 @@ func main() {
 	scopeFile := flag.String("scope-file", defaults.ScopeFile, "file daftar paket CVE untuk versi terpasang (env OGPVE_CVE_SCOPE)")
 	diskPath := flag.String("disk-path", defaults.DiskPath, "path filesystem yang dilaporkan (env OGPVE_DISK_PATH)")
 	dbPath := flag.String("db", envOr("OGPVE_DB_PATH", "data/ogpve.db"), "path SQLite bersama untuk antrian task (env OGPVE_DB_PATH)")
+	runDir := flag.String("run-dir", envOr("OGPVE_QEMU_RUN_DIR", "/run/ogpve/qemu"), "folder pidfile/socket QMP/log qemu (env OGPVE_QEMU_RUN_DIR)")
+	ovmfCode := flag.String("ovmf-code", envOr("OGPVE_OVMF_CODE", ""), "path OVMF_CODE.fd (kosong = kandidat distro)")
+	ovmfVars := flag.String("ovmf-vars", envOr("OGPVE_OVMF_VARS", ""), "path template OVMF_VARS.fd (kosong = kandidat distro)")
 	flag.Parse()
 
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
@@ -46,19 +50,28 @@ func main() {
 	mux.HandleFunc("GET /v1/node/info", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, nodeinfo.Collect(opts))
 	})
+	mux.HandleFunc("GET /v1/vms/{vmid}/console", consoleHandler)
 
 	server := &http.Server{Addr: *listen, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
 	hostname, _ := os.Hostname()
+	manager := &hypervisor.Manager{
+		Store: store, Logger: logger, RunDir: *runDir,
+		OVMFCode: *ovmfCode, OVMFVarsTemplate: *ovmfVars,
+	}
+	handlers := map[string]task.Handler{
+		"node.inventory.refresh": inventoryRefreshHandler(opts),
+	}
+	for typ, h := range manager.Handlers() {
+		handlers[typ] = h
+	}
 	worker := &task.Worker{
-		Store:  store,
-		NodeID: hostname,
-		Logger: logger,
-		Handlers: map[string]task.Handler{
-			"node.inventory.refresh": inventoryRefreshHandler(opts),
-		},
+		Store:    store,
+		NodeID:   hostname,
+		Logger:   logger,
+		Handlers: handlers,
 	}
 	go worker.Run(ctx)
 

@@ -25,8 +25,8 @@ lint: ## gofmt check + go vet
 	@test -z "$$(gofmt -l cmd internal)" || (echo "gofmt belum rapi:"; gofmt -l cmd internal; exit 1)
 	go vet ./...
 
-run-agent: build-go ## jalankan agent (dev: port 8081, worker task di DB yang sama)
-	./$(BIN_DIR)/ogpve-agent -listen 127.0.0.1:8081 -db data/ogpve.db -scope-file scripts/cve/ogpve-packages.txt
+run-agent: build-go ## jalankan agent (dev: port 8081, worker task + VM di DB/run-dir dev)
+	./$(BIN_DIR)/ogpve-agent -listen 127.0.0.1:8081 -db data/ogpve.db -run-dir /tmp/ogpve-qemu -scope-file scripts/cve/ogpve-packages.txt
 
 run-api: build-ui build-go ## jalankan API (dev: port 8080, db data/ogpve.db)
 	./$(BIN_DIR)/ogpve-api -listen 127.0.0.1:8080 -db data/ogpve.db -agent-url http://127.0.0.1:8081

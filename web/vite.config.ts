@@ -17,6 +17,8 @@ export default defineConfig({
     },
   },
   build: {
+    // noVNC 1.7 memakai top-level await (butuh target es2022+)
+    target: 'es2022',
     outDir: path.resolve(here, '../internal/webui/dist'),
     emptyOutDir: false,
   },

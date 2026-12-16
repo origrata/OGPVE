@@ -102,6 +102,48 @@ func TestGenerateValidationErrors(t *testing.T) {
 	}
 }
 
+func TestGenerateNetModesAndVNC(t *testing.T) {
+	base := Config{VMID: 104, Name: "net-vm", Cores: 1, MemoryMB: 512, NICs: []NIC{{Bridge: "vmbr0"}}}
+
+	userCfg := base
+	userCfg.NetMode = "user"
+	userCfg.VNCPort = 6004 // TCP 6004 = display 104
+	args, err := Generate(userCfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	contains(t, args, "-netdev user,id=net0")
+	contains(t, args, "-vnc 127.0.0.1:104")
+
+	noneCfg := base
+	noneCfg.NetMode = "none"
+	args, err = Generate(noneCfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if countOccurrences(args, "netdev=") != 0 {
+		t.Fatalf("mode none tidak boleh punya NIC: %v", args)
+	}
+
+	badCfg := base
+	badCfg.NetMode = "aneh"
+	if _, err := Generate(badCfg); err == nil {
+		t.Fatal("netmode asing harus error")
+	}
+}
+
+func TestGenerateCloudInitDrive(t *testing.T) {
+	args, err := Generate(Config{
+		VMID: 105, Name: "ci-vm", Cores: 1, MemoryMB: 512,
+		CloudInitISO: "/run/ogpve/qemu/105-cloudinit.iso",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	contains(t, args, "id=cloudinit,file=/run/ogpve/qemu/105-cloudinit.iso,format=raw,readonly=on")
+	contains(t, args, "virtio-blk-pci,drive=cloudinit")
+}
+
 func TestBootOrderArg(t *testing.T) {
 	cases := map[string]string{
 		"":                "",

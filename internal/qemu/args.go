@@ -34,23 +34,26 @@ type NIC struct {
 
 // Config adalah input lengkap generator.
 type Config struct {
-	VMID         int
-	Name         string
-	Arch         string // "" atau "x86_64" -> qemu-system-x86_64; "aarch64" -> qemu-system-aarch64
-	Cores        int
-	MemoryMB     int
-	MachineType  string // "" -> q35 (x86) / virt (aarch64)
-	BIOS         string // "seabios" | "ovmf"
-	BootOrder    string // token: disk|cdrom|network atau gaya lama "scsi0;net0"
-	Disks        []Disk
-	NICs         []NIC
+	VMID        int
+	Name        string
+	Arch        string // "" atau "x86_64" -> qemu-system-x86_64; "aarch64" -> qemu-system-aarch64
+	Cores       int
+	MemoryMB    int
+	MachineType string // "" -> q35 (x86) / virt (aarch64)
+	BIOS        string // "seabios" | "ovmf"
+	BootOrder   string // token: disk|cdrom|network atau gaya lama "scsi0;net0"
+	Disks       []Disk
+	NICs        []NIC
+	// NetMode: "bridge" (default bila NIC ada), "user" (user-mode/SLiRP, tanpa
+	// privilese host — fallback dev), "none" (tanpa jaringan sama sekali).
+	NetMode      string
 	CloudInitISO string // path ISO cloud-init (NoCloud); kosong = tanpa
 	// Firmware UEFI:
 	OVMFCodePath string
 	UEFIVarsPath string // salinan per-VM yang boleh ditulis QEMU
-	// Runtime (diisi driver M5; preview M4 membiarkannya default):
+	// Runtime (diisi driver):
 	RunDir    string // folder pidfile+qmp socket; "" -> /run/ogpve/qemu
-	VNCPort   int    // 0 = display none
+	VNCPort   int    // port TCP VNC yang diinginkan (>=5900); nilai <5900 ditafsir display langsung; 0 = display none
 	Daemonize bool
 }
 
@@ -164,15 +167,27 @@ func Generate(cfg Config) ([]string, error) {
 	}
 
 	// NIC
-	for i, n := range cfg.NICs {
-		na, err := nicArgs(i, n)
-		if err != nil {
-			return nil, err
+	netMode := cfg.NetMode
+	if netMode == "" {
+		netMode = "bridge"
+	}
+	switch netMode {
+	case "bridge", "user":
+		for i, n := range cfg.NICs {
+			na, err := nicArgs(i, n, netMode)
+			if err != nil {
+				return nil, err
+			}
+			args = append(args, na...)
 		}
-		args = append(args, na...)
+	case "none":
+		// tanpa antarmuka jaringan
+	default:
+		return nil, fmt.Errorf("mode jaringan tidak dikenal: %s", netMode)
 	}
 
-	// Cloud-init ISO sebagai cdrom kedua (ide2 pada x86; tetap portable via -cdrom)
+	// Cloud-init ISO sebagai virtio-blk readonly (datasource NoCloud mengenali
+	// label volume "cidata" di perangkat blok mana pun; juga portabel di q35).
 	if cfg.CloudInitISO != "" {
 		if !path.IsAbs(cfg.CloudInitISO) {
 			return nil, fmt.Errorf("cloudinit iso harus path absolut: %s", cfg.CloudInitISO)
@@ -180,12 +195,19 @@ func Generate(cfg Config) ([]string, error) {
 		if err := checkSafe("path cloudinit", cfg.CloudInitISO); err != nil {
 			return nil, err
 		}
-		args = append(args, "-cdrom", cfg.CloudInitISO)
+		args = append(args,
+			"-drive", "if=none,id=cloudinit,file="+cfg.CloudInitISO+",format=raw,readonly=on",
+			"-device", "virtio-blk-pci,drive=cloudinit",
+		)
 	}
 
 	// Display
 	if cfg.VNCPort > 0 {
-		args = append(args, "-display", "none", "-vnc", fmt.Sprintf("127.0.0.1:%d", cfg.VNCPort))
+		display := cfg.VNCPort
+		if display >= 5900 {
+			display = cfg.VNCPort - 5900
+		}
+		args = append(args, "-display", "none", "-vnc", fmt.Sprintf("127.0.0.1:%d", display))
 	} else {
 		args = append(args, "-display", "none")
 	}
@@ -239,7 +261,7 @@ func diskArgs(d Disk) (drive []string, device []string, err error) {
 	}
 }
 
-func nicArgs(index int, n NIC) ([]string, error) {
+func nicArgs(index int, n NIC, netMode string) ([]string, error) {
 	model := n.Model
 	if model == "" {
 		model = "virtio-net-pci"
@@ -262,8 +284,13 @@ func nicArgs(index int, n NIC) ([]string, error) {
 	if n.MAC != "" {
 		device += ",mac=" + n.MAC
 	}
+	netdev := fmt.Sprintf("bridge,id=%s,br=%s", netdevID, bridge)
+	if netMode == "user" {
+		// User-mode (SLiRP): tanpa privilese host, guest ter-NAT di 10.0.2.x.
+		netdev = fmt.Sprintf("user,id=%s", netdevID)
+	}
 	return []string{
-		"-netdev", fmt.Sprintf("bridge,id=%s,br=%s", netdevID, bridge),
+		"-netdev", netdev,
 		"-device", device,
 	}, nil
 }

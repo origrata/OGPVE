@@ -14,10 +14,16 @@ import (
 	"ogpve/internal/task"
 )
 
-// Tipe task yang boleh diantrekan lewat API pada M3.
-// Tipe baru (vm, backup, ...) ditambahkan di sini bersama handler agent-nya.
+// Tipe task yang boleh diantrekan lewat API.
+// Tipe baru (backup, ...) ditambahkan di sini bersama handler agent-nya.
 var allowedTaskTypes = map[string]bool{
 	"node.inventory.refresh": true,
+	"vm.start":               true,
+	"vm.stop":                true,
+	"vm.shutdown":            true,
+	"vm.reset":               true,
+	"vm.suspend":             true,
+	"vm.resume":              true,
 }
 
 const inventoryResourceKey = "node:local:inventory"
@@ -87,6 +93,14 @@ func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 	resourceKey := ""
 	if req.Type == "node.inventory.refresh" {
 		resourceKey = inventoryResourceKey
+	}
+	if isVMTaskType(req.Type) {
+		var p struct {
+			VMID int `json:"vmid"`
+		}
+		if err := json.Unmarshal(req.ParamsJSON, &p); err == nil && p.VMID > 0 {
+			resourceKey = "vm:" + strconv.Itoa(p.VMID)
+		}
 	}
 	t, aerr := s.enqueueTask(r, req.Type, req.ParamsJSON, resourceKey)
 	if aerr != nil {

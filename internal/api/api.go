@@ -65,6 +65,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/storages/{id}", s.requireAuth(s.handleGetStorage))
 	mux.HandleFunc("DELETE /api/v1/storages/{id}", s.requireAuth(s.handleDeleteStorage))
 	mux.HandleFunc("POST /api/v1/storages/{id}/upload", s.requireAuth(s.handleUploadContent))
+	mux.HandleFunc("PUT /api/v1/storages/{id}/upload", s.requireAuth(s.handleUploadContent))
 	mux.HandleFunc("GET /api/v1/storages/{id}/content", s.requireAuth(s.handleListContent))
 	mux.HandleFunc("DELETE /api/v1/storages/{id}/content/{fileId}", s.requireAuth(s.handleDeleteContent))
 	mux.HandleFunc("POST /api/v1/vms", s.requireAuth(s.handleCreateVM))
@@ -77,6 +78,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/vms/{vmid}/nics", s.requireAuth(s.handleAddNIC))
 	mux.HandleFunc("DELETE /api/v1/vms/{vmid}/nics/{nicId}", s.requireAuth(s.handleDeleteNIC))
 	mux.HandleFunc("GET /api/v1/vms/{vmid}/qemu-args", s.requireAuth(s.handleQemuArgs))
+	mux.HandleFunc("POST /api/v1/vms/{vmid}/actions/{action}", s.requireAuth(s.handleVMAction))
+	mux.HandleFunc("GET /api/v1/vms/{vmid}/console", s.requireAuth(s.handleConsoleProxy))
 	return s.withLogging(mux)
 }
 

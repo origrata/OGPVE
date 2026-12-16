@@ -113,15 +113,14 @@ func (s *Server) lookupStorages(w http.ResponseWriter, r *http.Request, disks []
 }
 
 // createDiskFiles membuat berkas fisik semua disk detail; gagal -> rollback pemanggil.
-func createDiskFiles(detail db.VMDetail, storages map[int64]db.Storage) ([]string, error) {
+func (s *Server) createDiskFiles(r *http.Request, detail db.VMDetail, storages map[int64]db.Storage) ([]string, error) {
 	made := []string{}
 	for _, d := range detail.Disks {
 		st := storages[d.StorageID]
-		path := diskPathFor(st.Path, detail.VM.VMID, d.Filename)
-		if err := vmimg.Create(path, d.Format, d.SizeGB); err != nil {
+		if err := s.createOneDiskFile(r, detail.VM.VMID, d, st.Path); err != nil {
 			return made, err
 		}
-		made = append(made, path)
+		made = append(made, diskPathFor(st.Path, detail.VM.VMID, d.Filename))
 	}
 	return made, nil
 }
@@ -137,6 +136,9 @@ func (s *Server) handleCreateVM(w http.ResponseWriter, r *http.Request) {
 	var in db.NewVM
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&in); err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", "body JSON tidak valid")
+		return
+	}
+	if !s.resolveSourceDisks(w, r, in.Disks) {
 		return
 	}
 	if msg := validateVMConfig(in); msg != "" {
@@ -161,7 +163,7 @@ func (s *Server) handleCreateVM(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal", "gagal membuat VM")
 		return
 	}
-	made, err := createDiskFiles(detail, storages)
+	made, err := s.createDiskFiles(r, detail, storages)
 	if err != nil {
 		removeFiles(made)
 		_, _ = s.db.DeleteVM(r.Context(), detail.VM.VMID)
@@ -267,6 +269,13 @@ func (s *Server) handleAddDisk(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad_request", "body JSON tidak valid")
 		return
 	}
+	{
+		disks := []db.NewDisk{in}
+		if !s.resolveSourceDisks(w, r, disks) {
+			return
+		}
+		in = disks[0]
+	}
 	if msg := validateVMConfig(db.NewVM{Name: "uji", Cores: 1, MemoryMB: 512, Disks: []db.NewDisk{in}}); msg != "" {
 		writeError(w, http.StatusBadRequest, "bad_request", msg)
 		return
@@ -281,8 +290,7 @@ func (s *Server) handleAddDisk(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal", "gagal menambah disk")
 		return
 	}
-	path := diskPathFor(storages[in.StorageID].Path, vmid, disk.Filename)
-	if err := vmimg.Create(path, disk.Format, disk.SizeGB); err != nil {
+	if err := s.createOneDiskFile(r, vmid, disk, storages[in.StorageID].Path); err != nil {
 		_, _ = s.db.DeleteDisk(r.Context(), vmid, disk.ID)
 		writeError(w, http.StatusInternalServerError, "disk_create_failed", "gagal membuat berkas disk: "+err.Error())
 		return

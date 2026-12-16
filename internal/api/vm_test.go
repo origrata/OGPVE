@@ -130,4 +130,47 @@ func TestStorageUploadAndVMPreview(t *testing.T) {
 	}
 }
 
+func TestVMActionEnqueuesTask(t *testing.T) {
+	h := testServer(t, "http://127.0.0.1:9")
+	cookie := loginCookie(t, h, "admin", "benar")
+	storagePath := filepath.Join(t.TempDir(), "pool")
+	rec := doJSON(t, h, cookie, http.MethodPost, "/api/v1/storages",
+		`{"name":"local","type":"dir","path":"`+storagePath+`"}`)
+	var st db.Storage
+	_ = json.Unmarshal(rec.Body.Bytes(), &st)
+
+	// Aksi tak dikenal -> 400 (VM pun belum ada; validasi aksi dulu).
+	rec = doJSON(t, h, cookie, http.MethodPost, "/api/v1/vms/100/actions/terbang", "")
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("aksi asing -> %d, harap 400", rec.Code)
+	}
+	// VM hantu -> 404.
+	rec = doJSON(t, h, cookie, http.MethodPost, "/api/v1/vms/100/actions/start", "")
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("VM hantu -> %d, harap 404", rec.Code)
+	}
+
+	rec = doJSON(t, h, cookie, http.MethodPost, "/api/v1/vms",
+		`{"name":"vm-aksi","cores":1,"memory_mb":512,"disks":[{"storage_id":`+itoa64(st.ID)+`,"size_gb":1,"format":"raw"}]}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("buat VM -> %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Start -> 202 task vm.start; aksi kedua -> 409 (kunci resource vm:100).
+	rec = doJSON(t, h, cookie, http.MethodPost, "/api/v1/vms/100/actions/start", "")
+	if rec.Code != http.StatusAccepted || !strings.Contains(rec.Body.String(), `"type":"vm.start"`) {
+		t.Fatalf("start -> %d %s", rec.Code, rec.Body.String())
+	}
+	rec = doJSON(t, h, cookie, http.MethodPost, "/api/v1/vms/100/actions/reset", "")
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("aksi kedua -> %d %s, harap 409", rec.Code, rec.Body.String())
+	}
+
+	// Console pada VM berhenti -> 409 vm_not_running (bukan 404).
+	rec = doJSON(t, h, cookie, http.MethodGet, "/api/v1/vms/100/console", "")
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("console VM mati -> %d %s, harap 409", rec.Code, rec.Body.String())
+	}
+}
+
 func itoa64(v int64) string { return strconv.FormatInt(v, 10) }

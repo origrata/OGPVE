@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { h, onMounted, reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import {
   NAlert,
   NButton,
@@ -13,6 +14,7 @@ import {
   NInput,
   NInputNumber,
   NSelect,
+  NSpace,
   NTag,
   NText,
   useDialog,
@@ -24,6 +26,7 @@ import { api, type Storage, type VM, type VMDetail } from '../api/client'
 
 const dialog = useDialog()
 const message = useMessage()
+const router = useRouter()
 
 const vms = ref<VM[]>([])
 const storages = ref<Storage[]>([])
@@ -108,7 +111,7 @@ async function createVM() {
       disks: [{ storage_id: form.storage_id, bus: 'virtio', size_gb: form.disk_size_gb, format: form.disk_format }],
       nics: [{ bridge: form.bridge || 'vmbr0' }],
     })
-    message.success(`VM ${detail.vm.vmid} (${detail.vm.name}) dibuat — belum dijalankan (M5)`)
+    message.success(`VM ${detail.vm.vmid} (${detail.vm.name}) dibuat — tekan Start untuk menjalankannya`)
     form.name = ''
     selected.value = detail
     const preview = await api.qemuArgs(detail.vm.vmid)
@@ -118,6 +121,37 @@ async function createVM() {
   } catch (e) {
     error.value = e instanceof Error ? e.message : 'Gagal membuat VM'
   }
+}
+
+type VMAction = 'start' | 'stop' | 'shutdown' | 'reset' | 'suspend' | 'resume'
+
+async function runAction(action: VMAction) {
+  if (!selected.value) return
+  const vmid = selected.value.vm.vmid
+  error.value = ''
+  try {
+    const task = await api.vmAction(vmid, action)
+    message.success(`Aksi ${action} diantrekan (${task.type}) — pantau di halaman Tasks`)
+    window.setTimeout(() => {
+      void selectVM({ vmid } as VM)
+    }, 1500)
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : 'Gagal menjalankan aksi'
+  }
+}
+
+function confirmAction(action: VMAction, label: string) {
+  if (action === 'start' || action === 'resume') {
+    void runAction(action)
+    return
+  }
+  dialog.warning({
+    title: label,
+    content: `Jalankan aksi ${label.toLowerCase()} pada VM ${selected.value?.vm.vmid}?`,
+    positiveText: 'Jalankan',
+    negativeText: 'Batal',
+    onPositiveClick: () => runAction(action),
+  })
 }
 
 function confirmDeleteVM() {
@@ -145,7 +179,7 @@ onMounted(() => void loadAll())
   <AppLayout>
     <n-alert v-if="error" type="error" :title="error" style="margin-bottom: 16px" />
 
-    <n-card title="Buat VM (belum dijalankan — runtime di M5)" style="margin-bottom: 16px">
+    <n-card title="Buat VM" style="margin-bottom: 16px">
       <n-form inline @submit.prevent="createVM">
         <n-form-item label="Nama"><n-input v-model:value="form.name" placeholder="vm-debian-1" /></n-form-item>
         <n-form-item label="CPU"><n-input-number v-model:value="form.cores" :min="1" :max="128" style="width: 90px" /></n-form-item>
@@ -176,7 +210,34 @@ onMounted(() => void loadAll())
 
     <n-card v-if="selected" :title="`VM ${selected.vm.vmid} — ${selected.vm.name}`">
       <template #header-extra>
-        <n-button size="small" type="error" @click="confirmDeleteVM">Hapus VM</n-button>
+        <n-space>
+          <n-button size="small" type="primary" :disabled="selected.vm.status !== 'stopped'" @click="confirmAction('start', 'Start')">
+            Start
+          </n-button>
+          <n-button
+            size="small"
+            :disabled="selected.vm.status !== 'running' && selected.vm.status !== 'paused'"
+            @click="router.push(`/vms/${selected.vm.vmid}/console`)"
+          >
+            Console
+          </n-button>
+          <n-button size="small" :disabled="selected.vm.status !== 'running'" @click="confirmAction('shutdown', 'Shutdown')">
+            Shutdown
+          </n-button>
+          <n-button size="small" :disabled="selected.vm.status !== 'running'" @click="confirmAction('reset', 'Reset')">
+            Reset
+          </n-button>
+          <n-button size="small" :disabled="selected.vm.status !== 'running'" @click="confirmAction('suspend', 'Suspend')">
+            Suspend
+          </n-button>
+          <n-button size="small" :disabled="selected.vm.status !== 'paused'" @click="confirmAction('resume', 'Resume')">
+            Resume
+          </n-button>
+          <n-button size="small" type="warning" :disabled="selected.vm.status === 'stopped'" @click="confirmAction('stop', 'Stop paksa')">
+            Stop
+          </n-button>
+          <n-button size="small" type="error" @click="confirmDeleteVM">Hapus VM</n-button>
+        </n-space>
       </template>
       <n-descriptions :column="3" size="small" style="margin-bottom: 16px">
         <n-descriptions-item label="Status">{{ selected.vm.status }}</n-descriptions-item>

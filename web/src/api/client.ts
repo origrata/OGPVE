@@ -115,6 +115,8 @@ export const api = {
     request<{ vmid: number; binary: string; args: string[]; command: string; note: string }>(
       `/api/v1/vms/${vmid}/qemu-args`,
     ),
+  vmAction: (vmid: number, action: 'start' | 'stop' | 'shutdown' | 'reset' | 'suspend' | 'resume') =>
+    request<Task>(`/api/v1/vms/${vmid}/actions/${action}`, { method: 'POST' }),
 }
 
 export async function uploadISO(storageId: number, file: File): Promise<StorageFile> {

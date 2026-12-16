@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -57,6 +58,33 @@ func createQcow2(path string, sizeGB int) error {
 		return fmt.Errorf("qemu-img create gagal: %w: %s", err, strings.TrimSpace(string(out)))
 	}
 	return nil
+}
+
+// Copy menyalin berkas sumber (hasil import) menjadi berkas disk baru.
+func Copy(src, dst string) error {
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return err
+	}
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.Create(dst)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		_ = out.Close()
+		_ = os.Remove(dst)
+		return err
+	}
+	if err := out.Sync(); err != nil {
+		_ = out.Close()
+		_ = os.Remove(dst)
+		return err
+	}
+	return out.Close()
 }
 
 // Delete menghapus berkas disk (tidak error bila sudah tidak ada).

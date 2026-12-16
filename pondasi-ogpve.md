@@ -545,7 +545,7 @@ systemctl status ogpve-agent ogpve-api
 - [x] Auth sesi cookie (Argon2id, login/logout/me, throttle login, seed admin pertama), user/role dasar — audit log penuh & RBAC per-path menyusul
 - [x] Storage `dir`: buat/list/hapus pool, upload ISO streaming + SHA-256 (M4); LVM thin menyusul
 - [x] VM CRUD config (M4) + generator argumen QEMU murni & teruji (`internal/qemu`), preview via `GET /vms/{vmid}/qemu-args`
-- [ ] Driver QEMU runtime (M5): create/start/stop/shutdown/reset, BIOS/UEFI, cloud-init ISO, console
+- [x] Driver QEMU runtime (M5): launch qemu-system + QMP, start/stop/shutdown/reset/suspend/resume sebagai task, firmware OVMF (vars per-VM), cloud-init ISO (genisoimage), console VNC via WS proxy + noVNC — teruji live boot Ubuntu 26.04 minimal cloud image. Mode bridge penuh menunggu installer node (vmbr0 + qemu-bridge-helper); bila bridge/helper absen runtime jatuh ke user-mode dengan peringatan di log task
 - [x] Mesin task (M3): antrean DB + worker agent, kunci resource, progres/log/cancel, stream WS, halaman Tasks — diuji end-to-end dengan task `node.inventory.refresh`
 - [ ] Console noVNC via WSS, metrics dasar
 - [ ] Snapshot disk & backup/restore sederhana
