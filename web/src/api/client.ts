@@ -229,6 +229,21 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ enabled }),
     }),
+  listHooks: () => request<{ hooks: NotificationHook[] }>('/api/v1/notifications/hooks'),
+  createHook: (input: NotificationHookInput) =>
+    request<NotificationHook>('/api/v1/notifications/hooks', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+  updateHook: (id: number, input: NotificationHookInput) =>
+    request<NotificationHook>(`/api/v1/notifications/hooks/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(input),
+    }),
+  deleteHook: (id: number) =>
+    request<{ status: string }>(`/api/v1/notifications/hooks/${id}`, { method: 'DELETE' }),
+  listDeliveries: (limit = 100) =>
+    request<{ deliveries: NotificationDelivery[] }>(`/api/v1/notifications/deliveries?limit=${limit}`),
   vmGuestInfo: (vmid: number) =>
     request<{
       vmid: number
@@ -330,6 +345,35 @@ export interface FirewallRuleInput {
   source?: string
   dest_port?: string
   comment?: string
+}
+
+export interface NotificationHook {
+  id: number
+  name: string
+  url: string
+  events: string
+  has_secret: boolean
+  enabled: boolean
+  created_at: string
+}
+
+export interface NotificationHookInput {
+  name: string
+  url: string
+  events?: string
+  secret?: string
+  enabled?: boolean
+}
+
+export interface NotificationDelivery {
+  id: number
+  hook_id: number
+  hook_name: string
+  task_id: string
+  event: string
+  status_code: number
+  error?: string
+  created_at: string
 }
 
 export interface MetricPoint {

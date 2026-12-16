@@ -38,6 +38,7 @@ type Task struct {
 	CreatedAt       string  `json:"created_at"`
 	StartedAt       *string `json:"started_at,omitempty"`
 	FinishedAt      *string `json:"finished_at,omitempty"`
+	NotifiedAt      *string `json:"notified_at,omitempty"`
 }
 
 // TaskLog satu baris log task.
@@ -50,13 +51,13 @@ type TaskLog struct {
 }
 
 const taskColumns = `id, type, status, user_id, node_id, resource_key, params_json,
-	progress_pct, error_msg, cancel_requested, created_at, started_at, finished_at`
+	progress_pct, error_msg, cancel_requested, created_at, started_at, finished_at, notified_at`
 
 func scanTask(row interface{ Scan(dest ...any) error }) (Task, error) {
 	var t Task
 	var cancelReq int
 	err := row.Scan(&t.ID, &t.Type, &t.Status, &t.UserID, &t.NodeID, &t.ResourceKey, &t.ParamsJSON,
-		&t.ProgressPct, &t.Error, &cancelReq, &t.CreatedAt, &t.StartedAt, &t.FinishedAt)
+		&t.ProgressPct, &t.Error, &cancelReq, &t.CreatedAt, &t.StartedAt, &t.FinishedAt, &t.NotifiedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Task{}, ErrNotFound
 	}

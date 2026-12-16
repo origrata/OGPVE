@@ -131,6 +131,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/v1/containers/{ctid}", s.requirePrivilege(authz.PrivVMDelete, s.handleDestroyContainer))
 	mux.HandleFunc("POST /api/v1/containers/{ctid}/actions/{action}", s.requirePrivilege(authz.PrivVMPowerMgmt, s.handleContainerAction))
 	mux.HandleFunc("GET /api/v1/containers/{ctid}/console", s.requirePrivilege(authz.PrivVMConsole, s.handleContainerConsole))
+	// Notifikasi webhook
+	mux.HandleFunc("GET /api/v1/notifications/hooks", s.requirePrivilege(authz.PrivSysAudit, s.handleListHooks))
+	mux.HandleFunc("POST /api/v1/notifications/hooks", s.requirePrivilege(authz.PrivVMPowerMgmt, s.handleCreateHook))
+	mux.HandleFunc("PUT /api/v1/notifications/hooks/{hookId}", s.requirePrivilege(authz.PrivVMPowerMgmt, s.handleUpdateHook))
+	mux.HandleFunc("DELETE /api/v1/notifications/hooks/{hookId}", s.requirePrivilege(authz.PrivVMPowerMgmt, s.handleDeleteHook))
+	mux.HandleFunc("GET /api/v1/notifications/deliveries", s.requirePrivilege(authz.PrivSysAudit, s.handleListDeliveries))
 	return s.withLogging(mux)
 }
 
