@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import LoginView from '../views/LoginView.vue'
 import DashboardView from '../views/DashboardView.vue'
+import TasksView from '../views/TasksView.vue'
 import { useAuthStore } from '../stores/auth'
 
 const router = createRouter({
@@ -8,6 +9,7 @@ const router = createRouter({
   routes: [
     { path: '/login', name: 'login', component: LoginView, meta: { public: true } },
     { path: '/', name: 'dashboard', component: DashboardView },
+    { path: '/tasks', name: 'tasks', component: TasksView },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
 })

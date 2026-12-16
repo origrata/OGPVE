@@ -10,10 +10,12 @@ Dokumen utama:
 
 ## Status
 
-Fase 0/M0–M2 selesai: skeleton dua binary, SQLite+migrasi, agent info node read-only
+Fase 0/M0–M3 selesai: skeleton dua binary, SQLite+migrasi, agent info node read-only
 (CPU/RAM/disk/uptime, cek `/dev/kvm`, deteksi OS, versi paket scope CVE), API yang
-mengambil info itu dari agent, **login admin (Argon2id + cookie sesi)**, dan **frontend
-Vue 3 ter-embed** (login + dashboard node). Lifecycle VM (M5) menyusul.
+mengambil info itu dari agent, **login admin (Argon2id + cookie sesi)**, **frontend Vue 3
+ter-embed** (login + dashboard node), dan **mesin task** (antrean DB, worker agent,
+kunci resource, progres+log, cancel kooperatif, stream WebSocket; halaman Tasks).
+Lifecycle VM (M5) menyusul — M4 menyiapkan storage ISO + generator argumen QEMU.
 
 ## Menjalankan di mesin dev
 

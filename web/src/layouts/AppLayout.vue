@@ -1,18 +1,21 @@
 <script setup lang="ts">
-import { useRouter } from 'vue-router'
+import { computed } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { NButton, NLayout, NLayoutContent, NLayoutHeader, NLayoutSider, NMenu, NText, type MenuOption } from 'naive-ui'
 import { useAuthStore } from '../stores/auth'
 
 const auth = useAuthStore()
 const router = useRouter()
+const route = useRoute()
+const activeKey = computed(() => (route.path.startsWith('/tasks') ? '/tasks' : '/'))
 
 const menuOptions: MenuOption[] = [
   { label: 'Dashboard', key: '/' },
   { label: 'Node', key: '/' },
+  { label: 'Tasks', key: '/tasks' },
   { label: 'VM & Container — segera', key: 'vms', disabled: true },
   { label: 'Storage — segera', key: 'storage', disabled: true },
   { label: 'Network — segera', key: 'network', disabled: true },
-  { label: 'Tasks — segera', key: 'tasks', disabled: true },
   { label: 'Security / CVE — segera', key: 'security', disabled: true },
 ]
 
@@ -33,7 +36,7 @@ async function onLogout() {
     <n-layout-sider bordered :width="228" content-style="padding: 16px 8px;">
       <n-text strong style="font-size: 20px; margin-left: 8px">OGPVE</n-text>
       <n-text depth="3" style="display: block; margin: 4px 8px 16px; font-size: 12px">control plane</n-text>
-      <n-menu :options="menuOptions" :value="'/'" @update:value="onMenuSelect" />
+      <n-menu :options="menuOptions" :value="activeKey" @update:value="onMenuSelect" />
     </n-layout-sider>
     <n-layout>
       <n-layout-header bordered style="height: 56px; display: flex; align-items: center; justify-content: space-between; padding: 0 20px">

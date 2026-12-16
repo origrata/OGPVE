@@ -2,10 +2,13 @@
 package api
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"log/slog"
+	"net"
 	"net/http"
 	"time"
 
@@ -50,6 +53,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/auth/logout", s.requireAuth(s.handleLogout))
 	mux.HandleFunc("GET /api/v1/auth/me", s.requireAuth(s.handleMe))
 	mux.HandleFunc("GET /api/v1/nodes/local/info", s.requireAuth(s.handleLocalNodeInfo))
+	mux.HandleFunc("POST /api/v1/tasks", s.requireAuth(s.handleCreateTask))
+	mux.HandleFunc("POST /api/v1/nodes/local/tasks/inventory-refresh", s.requireAuth(s.handleEnqueueInventory))
+	mux.HandleFunc("GET /api/v1/tasks", s.requireAuth(s.handleListTasks))
+	mux.HandleFunc("GET /api/v1/tasks/{id}", s.requireAuth(s.handleGetTask))
+	mux.HandleFunc("GET /api/v1/tasks/{id}/log", s.requireAuth(s.handleTaskLog))
+	mux.HandleFunc("POST /api/v1/tasks/{id}/cancel", s.requireAuth(s.handleCancelTask))
+	mux.HandleFunc("GET /api/v1/tasks/{id}/stream", s.requireAuth(s.handleTaskStream))
 	return s.withLogging(mux)
 }
 
@@ -120,6 +130,26 @@ func (r *statusRecorder) WriteHeader(status int) {
 	r.status = status
 	r.ResponseWriter.WriteHeader(status)
 }
+
+// Hijack meneruskan upgrade WebSocket (RFC6455) ke koneksi asli; tanpa ini
+// websocket.Accept gagal di server nyata maupun httptest.
+func (r *statusRecorder) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	hj, ok := r.ResponseWriter.(http.Hijacker)
+	if !ok {
+		return nil, nil, errors.New("ResponseWriter tidak mendukung Hijack")
+	}
+	return hj.Hijack()
+}
+
+// Flush meneruskan streaming bila writer asli mendukungnya.
+func (r *statusRecorder) Flush() {
+	if f, ok := r.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+// Unwrap memungkinkan http.ResponseController menemukan fitur writer asli.
+func (r *statusRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")

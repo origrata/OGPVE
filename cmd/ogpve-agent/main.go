@@ -1,5 +1,7 @@
-// Binary ogpve-agent: berjalan di tiap node, menyediakan info node read-only
-// untuk ogpve-api. Operasi mutasi hypervisor menyusul di Fase 1 (M5).
+// Binary ogpve-agent: berjalan di tiap node. Menyediakan info node read-only,
+// dan menjalankan task worker (M3) yang mengeksekusi pekerjaan dari DB bersama
+// (single-node: file SQLite yang sama dengan API; cluster menyusul, pondasi §9).
+// Operasi mutasi hypervisor menyusul di Fase 1 (M5).
 package main
 
 import (
@@ -14,7 +16,9 @@ import (
 	"time"
 
 	"ogpve/internal/config"
+	"ogpve/internal/db"
 	"ogpve/internal/nodeinfo"
+	"ogpve/internal/task"
 )
 
 func main() {
@@ -22,10 +26,18 @@ func main() {
 	listen := flag.String("listen", defaults.Listen, "alamat dengar HTTP agent (env OGPVE_AGENT_LISTEN)")
 	scopeFile := flag.String("scope-file", defaults.ScopeFile, "file daftar paket CVE untuk versi terpasang (env OGPVE_CVE_SCOPE)")
 	diskPath := flag.String("disk-path", defaults.DiskPath, "path filesystem yang dilaporkan (env OGPVE_DISK_PATH)")
+	dbPath := flag.String("db", envOr("OGPVE_DB_PATH", "data/ogpve.db"), "path SQLite bersama untuk antrian task (env OGPVE_DB_PATH)")
 	flag.Parse()
 
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	opts := nodeinfo.Options{DiskPath: *diskPath, ScopeFile: *scopeFile}
+
+	store, err := db.Open(*dbPath)
+	if err != nil {
+		logger.Error("buka database task gagal", "path", *dbPath, "error", err)
+		os.Exit(1)
+	}
+	defer store.Close()
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
@@ -38,6 +50,18 @@ func main() {
 	server := &http.Server{Addr: *listen, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+
+	hostname, _ := os.Hostname()
+	worker := &task.Worker{
+		Store:  store,
+		NodeID: hostname,
+		Logger: logger,
+		Handlers: map[string]task.Handler{
+			"node.inventory.refresh": inventoryRefreshHandler(opts),
+		},
+	}
+	go worker.Run(ctx)
+
 	go func() {
 		<-ctx.Done()
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -49,6 +73,36 @@ func main() {
 	if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		logger.Error("agent berhenti", "error", err)
 		os.Exit(1)
+	}
+}
+
+func envOr(key, def string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return def
+}
+
+// inventoryRefreshHandler adalah task dummy M3: mengumpulkan ulang inventaris node
+// dengan langkah dan progres nyata yang terlihat di task log UI.
+func inventoryRefreshHandler(opts nodeinfo.Options) task.Handler {
+	return func(tc *task.Context) error {
+		tc.Log("mulai refresh inventaris node")
+		tc.Progress(10)
+		info := nodeinfo.Collect(opts)
+		tc.Progress(45)
+		tc.Log("host=%s os=%s %s kernel=%s arch=%s", info.Hostname, info.OSName, info.OSVersionID, info.KernelRelease, info.Architecture)
+		tc.Log("cpu=%s cores=%d utilisasi-sesaat=%.1f%%", info.CPU.Model, info.CPU.LogicalCores, info.CPU.UtilizationPercent)
+		tc.Log("memori terpakai=%d/%d byte; disk %s terpakai=%d/%d byte", info.Memory.UsedBytes, info.Memory.TotalBytes, info.Disk.Path, info.Disk.UsedBytes, info.Disk.TotalBytes)
+		tc.Log("kvm available=%v detail=%q", info.KVM.Available, info.KVM.Detail)
+		tc.Log("versi paket scope terbaca: %d paket", len(info.Packages))
+		for _, w := range info.Warnings {
+			tc.LogLevel("warn", "peringatan: %s", w)
+		}
+		tc.Progress(85)
+		tc.Log("inventaris selesai; terkumpul %s", info.CollectedAt)
+		tc.Progress(100)
+		return nil
 	}
 }
 

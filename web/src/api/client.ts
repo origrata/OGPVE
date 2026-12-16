@@ -53,6 +53,29 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return body as T
 }
 
+export type TaskStatus = 'queued' | 'running' | 'success' | 'error' | 'cancelled'
+
+export interface Task {
+  id: string
+  type: string
+  status: TaskStatus
+  user_id?: number
+  progress_pct: number
+  error?: string
+  cancel_requested: boolean
+  created_at: string
+  started_at?: string | null
+  finished_at?: string | null
+}
+
+export interface TaskLog {
+  id: number
+  task_id: string
+  ts: string
+  level: string
+  message: string
+}
+
 export const api = {
   me: () => request<{ user: ApiUser }>('/api/v1/auth/me'),
   login: (username: string, password: string) =>
@@ -62,4 +85,12 @@ export const api = {
     }),
   logout: () => request<{ status: string }>('/api/v1/auth/logout', { method: 'POST' }),
   nodeInfo: () => request<NodeInfo>('/api/v1/nodes/local/info'),
+  listTasks: () => request<{ tasks: Task[] }>('/api/v1/tasks?limit=100'),
+  getTask: (id: string) => request<Task>(`/api/v1/tasks/${encodeURIComponent(id)}`),
+  taskLogs: (id: string) =>
+    request<{ task_id: string; logs: TaskLog[] }>(`/api/v1/tasks/${encodeURIComponent(id)}/log`),
+  enqueueInventoryRefresh: () =>
+    request<Task>('/api/v1/nodes/local/tasks/inventory-refresh', { method: 'POST' }),
+  cancelTask: (id: string) =>
+    request<Task>(`/api/v1/tasks/${encodeURIComponent(id)}/cancel`, { method: 'POST' }),
 }

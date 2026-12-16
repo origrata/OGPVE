@@ -8,7 +8,7 @@
 
 | Atribut | Isi |
 |---|---|
-| Status | Draft pondasi v0.4 |
+| Status | Draft pondasi v0.5 |
 | Stack | Go (backend) + Vue 3 + TypeScript (frontend) |
 | Target OS host | **Ubuntu 26.04 LTS** (Server, x86_64 dulu; ARM64 menyusul) |
 | Model | Modular monolith untuk API + agent per-node |
@@ -545,7 +545,8 @@ systemctl status ogpve-agent ogpve-api
 - [x] Auth sesi cookie (Argon2id, login/logout/me, throttle login, seed admin pertama), user/role dasar — audit log penuh & RBAC per-path menyusul
 - [ ] Storage `dir` (+LVM thin bila waktu cukup): daftar, upload ISO
 - [ ] VM CRUD + QEMU driver dasar: create/start/stop/shutdown/reset, BIOS, cloud-init
-- [ ] Console noVNC via WSS, metrics dasar, panel task + log
+- [x] Mesin task (M3): antrean DB + worker agent, kunci resource, progres/log/cancel, stream WS, halaman Tasks — diuji end-to-end dengan task `node.inventory.refresh`
+- [ ] Console noVNC via WSS, metrics dasar
 - [ ] Snapshot disk & backup/restore sederhana
 - [ ] Installer script + systemd, uji di VM/host fisik satu mesin
 - [ ] Endpoint status keamanan/patch per node + allowlist perangkat QEMU (§13/§4.4 di `docs/security/cve-tracking.md`: tanpa virtio-snd/virtio-gpu GL/vhost-inflight/SLiRP prod selama CVE terkait belum fixed)
