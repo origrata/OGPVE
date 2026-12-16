@@ -21,8 +21,8 @@ CRUD VM + **generator argumen QEMU**, dan **runtime hypervisor**: agent meluncur
 bridge+helper tersedia bila tidak fallback user-mode dengan peringatan), lifecycle
 start/stop/shutdown/reset/suspend/resume sebagai task, dan console VNC lewat proxy
 WebSocket. Teruji live: boot Ubuntu 26.04 minimal cloud image (UEFI) di KVM.
-Ditambah **snapshot internal qcow2 (VM stopped), clone penuh, dan template VM** —
-semuanya sebagai task dengan log (M6a).
+Ditambah **snapshot internal qcow2 (VM stopped), clone penuh, template VM, dan
+backup/restore arsip penuh** — semuanya sebagai task dengan log (M6a–M6b).
 
 ## Menjalankan di mesin dev
 

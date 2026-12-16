@@ -87,6 +87,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/vms/{vmid}/clone", s.requireAuth(s.handleCloneVM))
 	mux.HandleFunc("POST /api/v1/vms/{vmid}/actions/make-template", s.requireAuth(s.handleMakeTemplate))
 	mux.HandleFunc("POST /api/v1/vms/{vmid}/actions/convert-to-vm", s.requireAuth(s.handleConvertToVM))
+	mux.HandleFunc("POST /api/v1/vms/{vmid}/backup", s.requireAuth(s.handleCreateBackup))
+	mux.HandleFunc("GET /api/v1/vms/{vmid}/backups", s.requireAuth(s.handleListBackups))
+	mux.HandleFunc("POST /api/v1/vms/{vmid}/backups/{backupId}/restore", s.requireAuth(s.handleRestoreBackup))
+	mux.HandleFunc("DELETE /api/v1/backups/{backupId}", s.requireAuth(s.handleDeleteBackup))
 	return s.withLogging(mux)
 }
 

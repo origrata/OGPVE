@@ -82,10 +82,19 @@ func (s *Server) resolveSourceDisks(w http.ResponseWriter, r *http.Request, disk
 			disks[i].Format = format
 		}
 		if disks[i].SizeGB <= 0 {
-			disks[i].SizeGB = int((file.SizeBytes + (1 << 30) - 1) >> 30)
-			if disks[i].SizeGB < 1 {
-				disks[i].SizeGB = 1
+			sizeGB := int((file.SizeBytes + (1 << 30) - 1) >> 30)
+			if disks[i].Format == "qcow2" {
+				// Ukuran berkas qcow2 != ukuran virtualnya (cloud image: 403 MB berkas, 3,5 GiB virtual).
+				if srcStorage, sErr := s.db.GetStorage(r.Context(), file.StorageID); sErr == nil {
+					if vs := vmimg.VirtualSizeGib(diskPathForImport(srcStorage.Path, file)); vs > 0 {
+						sizeGB = vs
+					}
+				}
 			}
+			if sizeGB < 1 {
+				sizeGB = 1
+			}
+			disks[i].SizeGB = sizeGB
 		}
 	}
 	return true

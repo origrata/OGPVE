@@ -78,6 +78,8 @@ func (m *Manager) Handlers() map[string]task.Handler {
 		"vm.snapshot.create":   m.handleSnapshotCreate,
 		"vm.snapshot.rollback": m.handleSnapshotRollback,
 		"vm.snapshot.delete":   m.handleSnapshotDelete,
+		"vm.backup":            m.handleBackup,
+		"vm.restore":           m.handleRestore,
 	}
 }
 

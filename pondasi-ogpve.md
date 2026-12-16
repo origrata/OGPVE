@@ -550,7 +550,7 @@ systemctl status ogpve-agent ogpve-api
 - [x] Console noVNC via WSS (M5, teruji live)
 - [ ] Metrics dasar per VM/node dari QMP
 - [x] Snapshot disk internal qcow2 (M6a, VM stopped): create/rollback/delete sebagai task; clone penuh; template & convert-to-vm
-- [ ] Backup/restore sederhana
+- [x] Backup/restore sederhana (M6b): arsip penuh saat VM stopped (metadata.json + disk qcow2) ke storage pilihan, restore membuat VM baru, hapus arsip — jadwal/retensi/live-backup menyusul
 - [ ] Installer script + systemd, uji di VM/host fisik satu mesin
 - [ ] Endpoint status keamanan/patch per node + allowlist perangkat QEMU (§13/§4.4 di `docs/security/cve-tracking.md`: tanpa virtio-snd/virtio-gpu GL/vhost-inflight/SLiRP prod selama CVE terkait belum fixed)
 

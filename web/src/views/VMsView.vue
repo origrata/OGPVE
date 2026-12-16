@@ -22,7 +22,7 @@ import {
   type DataTableColumns,
 } from 'naive-ui'
 import AppLayout from '../layouts/AppLayout.vue'
-import { api, type Storage, type VM, type VMDetail, type VMSnapshot } from '../api/client'
+import { api, type Backup, type Storage, type VM, type VMDetail, type VMSnapshot } from '../api/client'
 
 const dialog = useDialog()
 const message = useMessage()
@@ -39,6 +39,10 @@ const snapshots = ref<VMSnapshot[]>([])
 const snapForm = reactive({ name: '', description: '' })
 const showClone = ref(false)
 const cloneForm = reactive({ name: '', target_storage_id: null as number | null })
+const backups = ref<Backup[]>([])
+const backupStorageId = ref<number | null>(null)
+const restoreFor = ref<string | null>(null)
+const restoreForm = reactive({ name: '', target_storage_id: null as number | null })
 
 const form = reactive({
   name: '',
@@ -106,6 +110,11 @@ async function selectVM(row: VM) {
     qemuNote.value = preview.note
     const { snapshots: snaps } = await api.listSnapshots(row.vmid)
     snapshots.value = snaps
+    const { backups: baks } = await api.listBackups(row.vmid)
+    backups.value = baks
+    if (backupStorageId.value == null && storages.value.length > 0) {
+      backupStorageId.value = storages.value[0].id
+    }
   } catch (e) {
     error.value = e instanceof Error ? e.message : 'Gagal memuat detail VM'
   }
@@ -187,6 +196,94 @@ async function toggleTemplate() {
     error.value = e instanceof Error ? e.message : 'Gagal mengubah template'
   }
 }
+
+function fmtSize(bytes: number): string {
+  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(2)} GiB`
+  if (bytes >= 1024 ** 2) return `${(bytes / 1024 ** 2).toFixed(1)} MiB`
+  return `${bytes} B`
+}
+
+async function refreshBackups() {
+  if (!selected.value) return
+  const { backups: baks } = await api.listBackups(selected.value.vm.vmid)
+  backups.value = baks
+}
+
+async function createBackup() {
+  if (!selected.value || backupStorageId.value == null) return
+  error.value = ''
+  try {
+    await api.createBackup(selected.value.vm.vmid, backupStorageId.value)
+    message.success('Backup diantrekan — pantau di halaman Tasks')
+    window.setTimeout(() => void refreshBackups(), 2000)
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : 'Gagal membuat backup'
+  }
+}
+
+async function submitRestore() {
+  if (!selected.value || !restoreFor.value) return
+  error.value = ''
+  try {
+    await api.restoreBackup(
+      selected.value.vm.vmid,
+      restoreFor.value,
+      restoreForm.name.trim(),
+      restoreForm.target_storage_id,
+    )
+    restoreFor.value = null
+    restoreForm.name = ''
+    message.success('Restore diantrekan — VM baru muncul di daftar setelah selesai')
+    window.setTimeout(() => void loadAll(), 2500)
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : 'Gagal menjalankan restore'
+  }
+}
+
+function confirmDeleteBackup(row: Backup) {
+  dialog.warning({
+    title: 'Hapus backup',
+    content: `Hapus arsip backup ${row.id} beserta berkasnya?`,
+    positiveText: 'Hapus',
+    negativeText: 'Batal',
+    onPositiveClick: async () => {
+      try {
+        await api.deleteBackup(row.id)
+        message.success('Arsip backup terhapus')
+        await refreshBackups()
+      } catch (e) {
+        error.value = e instanceof Error ? e.message : 'Gagal menghapus backup'
+      }
+    },
+  })
+}
+
+const backupColumns: DataTableColumns<Backup> = [
+  { title: 'ID', key: 'id', ellipsis: { tooltip: true } },
+  {
+    title: 'Status',
+    key: 'status',
+    width: 100,
+    render: (row) =>
+      h(NTag, { size: 'small', type: row.status === 'success' ? 'success' : row.status === 'error' ? 'error' : 'info' }, { default: () => row.status }),
+  },
+  { title: 'Ukuran', key: 'size_bytes', width: 110, render: (row) => fmtSize(row.size_bytes) },
+  { title: 'Dibuat', key: 'created_at', width: 170 },
+  {
+    title: 'Aksi',
+    key: 'actions',
+    width: 170,
+    render: (row) =>
+      h(NSpace, null, {
+        default: () => [
+          row.status === 'success'
+            ? h(NButton, { size: 'tiny', onClick: () => { restoreFor.value = row.id; restoreForm.name = '' } }, { default: () => 'Restore' })
+            : null,
+          h(NButton, { size: 'tiny', type: 'error', onClick: () => confirmDeleteBackup(row) }, { default: () => 'Hapus' }),
+        ],
+      }),
+  },
+]
 
 const snapshotColumns: DataTableColumns<VMSnapshot> = [
   { title: 'Nama', key: 'name', width: 180 },
@@ -400,6 +497,42 @@ onMounted(() => void loadAll())
       <n-empty v-if="snapshots.length === 0" description="Belum ada snapshot pada VM ini" style="padding: 20px 0" />
       <n-text depth="3" style="display: block; margin-top: 10px; font-size: 12px">
         Snapshot M6a hanya untuk VM stopped berdisk qcow2. Semua aksi berjalan sebagai task (halaman Tasks).
+      </n-text>
+    </n-card>
+
+    <n-card v-if="selected" title="Backup & Restore (VM stopped)" style="margin-top: 16px">
+      <template #header-extra>
+        <n-button size="small" @click="refreshBackups">Muat ulang</n-button>
+      </template>
+      <n-form inline style="margin-bottom: 12px" @submit.prevent="createBackup">
+        <n-form-item label="Storage tujuan">
+          <n-select v-model:value="backupStorageId" :options="storageOptions()" style="width: 260px" />
+        </n-form-item>
+        <n-button
+          type="primary"
+          attr-type="submit"
+          :disabled="backupStorageId == null || selected.vm.status !== 'stopped'"
+        >
+          Buat Backup
+        </n-button>
+      </n-form>
+
+      <n-form v-if="restoreFor" inline style="margin-bottom: 12px" @submit.prevent="submitRestore">
+        <n-alert type="info" style="margin-bottom: 10px">
+          Restore arsip: {{ restoreFor }}
+        </n-alert>
+        <n-form-item label="Nama VM baru"><n-input v-model:value="restoreForm.name" placeholder="vm-restore-1" /></n-form-item>
+        <n-form-item label="Storage tujuan">
+          <n-select v-model:value="restoreForm.target_storage_id" :options="storageOptions()" clearable placeholder="storage backup" style="width: 240px" />
+        </n-form-item>
+        <n-button type="primary" attr-type="submit" :disabled="!restoreForm.name.trim()">Jalankan Restore</n-button>
+        <n-button @click="restoreFor = null">Batal</n-button>
+      </n-form>
+
+      <n-data-table :columns="backupColumns" :data="backups" :row-key="(row: Backup) => row.id" size="small" />
+      <n-empty v-if="backups.length === 0" description="Belum ada backup untuk VM ini" style="padding: 20px 0" />
+      <n-text depth="3" style="display: block; margin-top: 10px; font-size: 12px">
+        Backup v1: arsip penuh (metadata.json + disk qcow2) saat VM stopped. Jadwal & retensi menyusul.
       </n-text>
     </n-card>
   </AppLayout>

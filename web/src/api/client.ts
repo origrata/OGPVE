@@ -137,6 +137,31 @@ export const api = {
     request<VMDetail>(`/api/v1/vms/${vmid}/actions/make-template`, { method: 'POST' }),
   convertToVM: (vmid: number) =>
     request<VMDetail>(`/api/v1/vms/${vmid}/actions/convert-to-vm`, { method: 'POST' }),
+  listBackups: (vmid: number) => request<{ backups: Backup[] }>(`/api/v1/vms/${vmid}/backups`),
+  createBackup: (vmid: number, storageId: number) =>
+    request<Task>(`/api/v1/vms/${vmid}/backup`, {
+      method: 'POST',
+      body: JSON.stringify({ storage_id: storageId }),
+    }),
+  restoreBackup: (vmid: number, backupId: string, name: string, targetStorageId?: number | null) =>
+    request<Task>(`/api/v1/vms/${vmid}/backups/${encodeURIComponent(backupId)}/restore`, {
+      method: 'POST',
+      body: JSON.stringify({ name, target_storage_id: targetStorageId ?? 0 }),
+    }),
+  deleteBackup: (backupId: string) =>
+    request<{ status: string }>(`/api/v1/backups/${encodeURIComponent(backupId)}`, { method: 'DELETE' }),
+}
+
+export interface Backup {
+  id: string
+  vmid: number
+  vm_name: string
+  storage_id: number
+  status: 'running' | 'success' | 'error'
+  size_bytes: number
+  error?: string
+  created_at: string
+  finished_at?: string | null
 }
 
 export interface VMSnapshot {

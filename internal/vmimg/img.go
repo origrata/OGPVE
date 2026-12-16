@@ -4,6 +4,7 @@ package vmimg
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -163,6 +164,26 @@ func isDigits(s string) bool {
 		}
 	}
 	return len(s) > 0
+}
+
+// VirtualSizeGib membaca ukuran virtual berkas qcow2 (GB, dibulatkan ke atas)
+// lewat qemu-img info; ukuran berkas qcow2 sendiri jauh lebih kecil dan menyesatkan.
+func VirtualSizeGib(path string) int {
+	bin, err := exec.LookPath("qemu-img")
+	if err != nil {
+		return 0
+	}
+	out, err := exec.Command(bin, "info", "--output=json", path).Output()
+	if err != nil {
+		return 0
+	}
+	var info struct {
+		VirtualSize int64 `json:"virtual-size"`
+	}
+	if err := json.Unmarshal(out, &info); err != nil || info.VirtualSize <= 0 {
+		return 0
+	}
+	return int((info.VirtualSize + (1 << 30) - 1) >> 30)
 }
 
 // Delete menghapus berkas disk (tidak error bila sudah tidak ada).
