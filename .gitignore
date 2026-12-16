@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.cache/
+scripts/cve/.cache/
+node_modules/
+web/dist/
+bin/
+data/

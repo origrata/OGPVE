@@ -1,0 +1,77 @@
+name: security-cve
+
+# Pelacakan CVE Ubuntu 26.04 LTS (resolute) untuk OGPVE.
+# Prinsip: record BARU/BERUBAH vs baseline = job GAGAL sampai manusia me-review
+# dan me-refresh baseline (lihat docs/security/cve-tracking.md). Jangan tambahkan
+# continue-on-error untuk menekan alarm — alarm berbunyi adalah sistem bekerja.
+
+on:
+  schedule:
+    - cron: "0 6 * * *" # harian 06:00 UTC
+  workflow_dispatch:
+  push:
+    paths:
+      - "scripts/cve/**"
+      - "docs/security/**"
+      - "deploy/install.sh"
+      - "go.mod"
+      - "go.sum"
+  pull_request:
+    paths:
+      - "scripts/cve/**"
+      - "docs/security/**"
+      - "deploy/install.sh"
+      - "go.mod"
+      - "go.sum"
+      - "web/package.json"
+      - "web/package-lock.json"
+      - "web/pnpm-lock.yaml"
+
+permissions:
+  contents: read
+
+jobs:
+  track-ubuntu-cve:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: Uji diri skrip pelacak (versi Debian + parser)
+        run: python3 scripts/cve/track_ubuntu_cve.py --selftest
+
+      - name: Lacak CVE resolute vs baseline + cross-check API
+        run: |
+          python3 scripts/cve/track_ubuntu_cve.py \
+            --baseline docs/security/baselines/ubuntu-26.04-2026-12-16.json \
+            --usn-latest 20 \
+            --report-out "docs/security/reports/daily-${{ github.run_id }}.md"
+
+      - name: Unggah laporan
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cve-report-${{ github.run_id }}
+          path: docs/security/reports/daily-${{ github.run_id }}.md
+          if-no-files-found: ignore
+
+  # Rantai pasok aplikasi (Go/Vue) — dilengkapi saat modulnya ada di Fase 0.
+  go-vulncheck:
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'push') }}
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v4
+      - id: check
+        run: echo "exists=$([ -f go.mod ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@v5
+        if: steps.check.outputs.exists == 'true'
+        with:
+          go-version-file: go.mod
+      - name: govulncheck
+        if: steps.check.outputs.exists == 'true'
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          govulncheck ./...

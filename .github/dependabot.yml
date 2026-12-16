@@ -1,0 +1,18 @@
+# Pembaruan dependensi mingguan. CVE paket Ubuntu dilacak terpisah oleh
+# .github/workflows/security-cve.yml (lihat docs/security/cve-tracking.md).
+version: 2
+updates:
+  - package-ecosystem: "gomod"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+  # Tambahkan setelah web/ (Vue) dibuat di Fase 0:
+  # - package-ecosystem: "npm"
+  #   directory: "/web"
+  #   schedule: { interval: "weekly" }

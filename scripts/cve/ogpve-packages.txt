@@ -1,0 +1,59 @@
+# Scope paket sumber (source) Ubuntu 26.04 LTS / resolute yang wajib dilacak untuk OGPVE.
+# Format: <source-pkg> | <binary-pkg1,binary-pkg2,...>
+# Daftar ini adalah LAPORAN MINIMUM (floor). Paket yang benar-benar terpasang di node
+# (dpkg-query) selalu tercakup juga lewat mode --manifest + ubuntu-security-status di host.
+# Jangan menghapus baris tanpa ADR: menghapus = CVE paket itu tidak lagi dijaga gerbang CI.
+
+# --- Hypervisor & firmware ---
+qemu              | qemu-kvm,qemu-utils,qemu-system-x86,qemu-system-aarch64,qemu-block-extra,qemu-guest-agent
+qemu-hwe          | qemu-kvm,qemu-utils,qemu-system-x86,qemu-system-aarch64
+edk2              | ovmf,qemu-efi-aarch64,qemu-efi-x86_64
+seabios           | seabios
+libvirt           | libvirt-daemon-system,libvirt0,libvirt-daemon
+libvirt-hwe       | libvirt-daemon-system-hwe,libvirt0-hwe,libvirt-daemon-hwe
+swtpm             | swtpm,swtpm-tools
+slirp             | slirp
+u-boot            | u-boot-qemu,u-boot-tools
+
+# --- Kernel & boot ---
+linux             | linux-image-generic,linux-generic,linux-headers-generic,linux-image-7.0.0-48-generic
+linux-firmware    | linux-firmware
+grub2             | grub-pc,grub-efi-amd64,grub2-common,grub-efi-amd64-signed
+shim-signed       | shim-signed
+
+# --- Base system ---
+systemd           | systemd,systemd-sysv
+sudo              | sudo
+dbus              | dbus,dbus-daemon
+polkit            | polkitd,libpolkit-agent-1-0
+apparmor          | apparmor,libapparmor1
+glibc             | libc6,libc6-dev
+dpkg              | dpkg
+apt               | apt,apt-utils
+perl              | perl,perl-base
+python3.14        | python3.14,libpython3.14-stdlib,python3-lib2to3
+
+# --- Kriptografi, jaringan, shell host ---
+openssl           | openssl,libssl3t64,libssl-dev
+openssh           | openssh-server,openssh-client
+netplan.io        | netplan.io
+iptables          | iptables,nftables
+iproute2          | iproute2
+bridge-utils      | bridge-utils
+socat             | socat
+curl              | curl,libcurl4t64
+wget              | wget
+ca-certificates   | ca-certificates
+gnupg             | gnupg,gpg,gnupg-utils
+
+# --- Utilitas arsip/backup & storage ---
+tar               | tar
+gzip              | gzip
+xz-utils          | xz-utils
+libzstd           | zstd,libzstd1
+lvm2              | lvm2,dmsetup
+nfs-utils         | nfs-common
+open-iscsi        | open-iscsi
+cloud-utils       | cloud-image-utils
+cpu-checker       | cpu-checker
+sqlite3           | sqlite3,libsqlite3-0

@@ -1,0 +1,52 @@
+# OGPVE — Platform Virtualisasi ala Proxmox (Go + Vue)
+
+PVE buatan sendiri: backend **Go** (`ogpve-api` + `ogpve-agent`), frontend **Vue 3**.
+Host target resmi: **Ubuntu 26.04 LTS** dengan KVM.
+
+Dokumen utama:
+
+- [`pondasi-ogpve.md`](pondasi-ogpve.md) — rancangan arsitektur & roadmap (v0.3)
+- [`docs/security/cve-tracking.md`](docs/security/cve-tracking.md) — pelacakan CVE Ubuntu tanpa lolos diam-diam
+
+## Status
+
+Fase 0/M0–M1 selesai: skeleton dua binary, SQLite+migrasi, agent info node read-only
+(CPU/RAM/disk/uptime, cek `/dev/kvm`, deteksi OS, versi paket scope CVE), API yang
+mengambil info itu dari agent. Vue/login (M2) dan lifecycle VM (M5) menyusul.
+
+## Menjalankan di mesin dev
+
+Butuh Go (lihat direktif `go` di `go.mod` — saat ini **1.27.5**, versi stabil terbaru;
+`GOTOOLCHAIN=auto` bawaan akan mengunduhnya otomatis per proyek, tanpa perlu install
+sistem) dan akses `/dev/kvm` untuk laporan KVM yang utuh (agent tetap berjalan
+tanpanya, hanya melapor tidak tersedia).
+
+> Kenapa harus patch terbaru, bukan cukup “1.27”? Rilis 1.27.5 (2026-12-08) membawa fix
+> keamanan stdlib (`net/http` dkk.) yang tidak ada di 1.27.0–1.27.4 — `govulncheck ./...`
+> pada 1.27.0 melaporkan 15 vuln stdlib yang terjangkau kode OGPVE; pada 1.27.5 bersih.
+
+```bash
+make build          # bin/ogpve-api + bin/ogpve-agent (UI dilewati sampai M2)
+make test           # go test + uji diri pelacak CVE
+make run-agent &    # terminal 1: agent di 127.0.0.1:8081
+make run-api        # terminal 2: API di 127.0.0.1:8080 (db: data/ogpve.db)
+
+curl -s localhost:8080/health
+curl -s localhost:8080/api/v1/nodes/local/info | jq .
+```
+
+Konfigurasi lewat flag CLI atau env `OGPVE_API_LISTEN`, `OGPVE_DB_PATH`,
+`OGPVE_AGENT_URL`, `OGPVE_AGENT_LISTEN`, `OGPVE_CVE_SCOPE`, `OGPVE_DISK_PATH`
+(lihat `internal/config`).
+
+## Struktur
+
+```text
+cmd/ogpve-api/     control plane (REST API, UI ter-embed menyusul)
+cmd/ogpve-agent/   agent per-node (info node; operasi VM di M5)
+internal/          config, api, agent (client), db (+migrations), nodeinfo
+web/               Vue 3 (M2)
+scripts/cve/       pelacak CVE Ubuntu 26.04 + daftar scope paket
+docs/security/     kebijakan CVE, baseline, laporan
+deploy/            systemd & installer (menyusul)
+```
