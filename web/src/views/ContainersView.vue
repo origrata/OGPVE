@@ -23,7 +23,7 @@ import {
   type DataTableColumns,
 } from 'naive-ui'
 import AppLayout from '../layouts/AppLayout.vue'
-import { api, type Container, type Storage } from '../api/client'
+import { api, type Container, type CTSnapshot, type Storage } from '../api/client'
 
 const dialog = useDialog()
 const message = useMessage()
@@ -32,6 +32,10 @@ const router = useRouter()
 const containers = ref<Container[]>([])
 const storages = ref<Storage[]>([])
 const selected = ref<Container | null>(null)
+const ctSnaps = ref<CTSnapshot[]>([])
+const snapForm = reactive({ name: '', description: '' })
+const cloneOpen = ref(false)
+const cloneForm = reactive({ name: '', storage_id: null as number | null })
 const loading = ref(false)
 const error = ref('')
 
@@ -91,8 +95,114 @@ async function selectContainer(row: Container) {
   error.value = ''
   try {
     selected.value = await api.getContainer(row.ctid)
+    cloneOpen.value = false
+    try {
+      const { snapshots } = await api.listCTSnapshots(row.ctid)
+      ctSnaps.value = snapshots
+    } catch {
+      ctSnaps.value = []
+    }
   } catch (e) {
     error.value = e instanceof Error ? e.message : 'Gagal memuat detail container'
+  }
+}
+
+async function refreshSnapshots() {
+  if (!selected.value) return
+  const { snapshots } = await api.listCTSnapshots(selected.value.ctid)
+  ctSnaps.value = snapshots
+}
+
+async function createCTSnapshot() {
+  if (!selected.value) return
+  error.value = ''
+  try {
+    const task = await api.createCTSnapshot(
+      selected.value.ctid,
+      snapForm.name.trim(),
+      snapForm.description.trim() || undefined,
+    )
+    message.success(`Snapshot diantrekan (${task.type}) — muat ulang daftar setelah selesai`)
+    snapForm.name = ''
+    snapForm.description = ''
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : 'Gagal membuat snapshot'
+  }
+}
+
+function confirmRollbackSnap(row: CTSnapshot) {
+  if (!selected.value) return
+  const ctid = selected.value.ctid
+  dialog.warning({
+    title: 'Rollback snapshot',
+    content: `Kembalikan rootfs container ${ctid} ke snapshot "${row.name}"? Perubahan sesudah snapshot akan hilang.`,
+    positiveText: 'Rollback',
+    negativeText: 'Batal',
+    onPositiveClick: async () => {
+      const task = await api.rollbackCTSnapshot(ctid, row.name)
+      message.success(`Rollback diantrekan (${task.type})`)
+    },
+  })
+}
+
+function confirmDeleteSnap(row: CTSnapshot) {
+  if (!selected.value) return
+  const ctid = selected.value.ctid
+  dialog.warning({
+    title: 'Hapus snapshot',
+    content: `Hapus snapshot "${row.name}" dari container ${ctid}?`,
+    positiveText: 'Hapus',
+    negativeText: 'Batal',
+    onPositiveClick: async () => {
+      const task = await api.deleteCTSnapshot(ctid, row.name)
+      message.success(`Penghapusan snapshot diantrekan (${task.type})`)
+      window.setTimeout(() => void refreshSnapshots(), 1500)
+    },
+  })
+}
+
+const snapColumns: DataTableColumns<CTSnapshot> = [
+  { title: 'Nama', key: 'name', width: 180 },
+  { title: 'Snap LXC', key: 'lxc_name', width: 100 },
+  { title: 'Deskripsi', key: 'description', ellipsis: { tooltip: true } },
+  { title: 'Dibuat', key: 'created_at', width: 180 },
+  {
+    title: 'Aksi',
+    key: 'actions',
+    width: 170,
+    render: (row) =>
+      h(NSpace, null, {
+        default: () => [
+          h(
+            NButton,
+            {
+              size: 'tiny',
+              disabled: selected.value?.status !== 'stopped',
+              onClick: () => confirmRollbackSnap(row),
+            },
+            { default: () => 'Rollback' },
+          ),
+          h(NButton, { size: 'tiny', type: 'error', onClick: () => confirmDeleteSnap(row) }, { default: () => 'Hapus' }),
+        ],
+      }),
+  },
+]
+
+async function cloneContainer() {
+  if (!selected.value) return
+  error.value = ''
+  try {
+    const task = await api.cloneContainer(
+      selected.value.ctid,
+      cloneForm.name.trim(),
+      cloneForm.storage_id ?? undefined,
+    )
+    message.success(`Clone diantrekan (${task.type}) — muat ulang daftar setelah selesai`)
+    cloneOpen.value = false
+    cloneForm.name = ''
+    window.setTimeout(() => void loadAll(), 2500)
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : 'Gagal meng-clone container'
   }
 }
 
@@ -220,6 +330,7 @@ onMounted(() => void loadAll())
           <n-button size="small" :disabled="selected.status !== 'running'" @click="confirmAction('freeze', 'Freeze')">Freeze</n-button>
           <n-button size="small" :disabled="selected.status !== 'frozen'" @click="confirmAction('unfreeze', 'Unfreeze')">Unfreeze</n-button>
           <n-button size="small" type="warning" :disabled="selected.status === 'stopped'" @click="confirmAction('stop', 'Stop paksa')">Stop</n-button>
+          <n-button size="small" :disabled="selected.status !== 'stopped'" @click="cloneOpen = !cloneOpen">Clone</n-button>
           <n-button size="small" type="error" @click="confirmDestroy">Hapus</n-button>
         </n-space>
       </template>
@@ -231,6 +342,39 @@ onMounted(() => void loadAll())
         <n-descriptions-item label="Bridge">{{ selected.bridge || '-' }}</n-descriptions-item>
         <n-descriptions-item label="Storage">{{ selected.storage_id ?? '-' }}</n-descriptions-item>
       </n-descriptions>
+      <n-form v-if="cloneOpen" inline style="margin-top: 16px" @submit.prevent="cloneContainer">
+        <n-form-item label="Nama clone"><n-input v-model:value="cloneForm.name" placeholder="ct-clone-1" /></n-form-item>
+        <n-form-item label="Storage tujuan">
+          <n-select
+            v-model:value="cloneForm.storage_id"
+            :options="storages.map((s) => ({ label: `${s.name} (${s.path})`, value: s.id }))"
+            clearable
+            placeholder="storage asal"
+            style="width: 230px"
+          />
+        </n-form-item>
+        <n-button type="primary" attr-type="submit" :disabled="!cloneForm.name.trim()">Jalankan Clone</n-button>
+        <n-button @click="cloneOpen = false">Batal</n-button>
+      </n-form>
+    </n-card>
+
+    <n-card v-if="selected" title="Snapshot Container" style="margin-top: 16px">
+      <template #header-extra>
+        <n-button size="small" @click="refreshSnapshots">Muat ulang</n-button>
+      </template>
+      <n-form inline style="margin-bottom: 12px" @submit.prevent="createCTSnapshot">
+        <n-form-item label="Nama"><n-input v-model:value="snapForm.name" placeholder="sebelum-upgrade" /></n-form-item>
+        <n-form-item label="Deskripsi"><n-input v-model:value="snapForm.description" placeholder="(opsional)" /></n-form-item>
+        <n-button type="primary" attr-type="submit" :disabled="!snapForm.name.trim() || selected.status !== 'stopped'">
+          Buat Snapshot
+        </n-button>
+      </n-form>
+      <n-data-table :columns="snapColumns" :data="ctSnaps" :row-key="(row: CTSnapshot) => row.id" size="small" />
+      <n-empty v-if="ctSnaps.length === 0" description="Belum ada snapshot untuk container ini" style="padding: 20px 0" />
+      <n-text depth="3" style="display: block; margin-top: 10px; font-size: 12px">
+        Snapshot container v1 hanya saat container stopped (salinan penuh rootfs via lxc-snapshot).
+        Rollback in-place memulihkan rootfs; snapshot LXC lain bisa ikut hilang — daftar di atas diselaraskan otomatis sesudah rollback.
+      </n-text>
     </n-card>
   </AppLayout>
 </template>

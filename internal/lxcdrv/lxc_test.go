@@ -2,6 +2,7 @@ package lxcdrv
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +14,11 @@ type fakeRunner struct {
 	home      string
 	state     string
 	createErr bool
+	// snapshot/copy palsu
+	snaps     map[string][]string
+	comments  map[string]string
+	snapEmpty bool
+	copyEmpty bool
 }
 
 func (f *fakeRunner) Run(ctx context.Context, name string, args ...string) (string, error) {
@@ -47,6 +53,98 @@ func (f *fakeRunner) Run(ctx context.Context, name string, args ...string) (stri
 		f.state = "RUNNING"
 	case "lxc-stop":
 		f.state = "STOPPED"
+	case "lxc-snapshot":
+		return f.fakeSnapshot(args)
+	case "lxc-copy":
+		return f.fakeCopy(args)
+	case "lxc-destroy":
+		nameArg := argValue(args, "-n")
+		_ = os.RemoveAll(filepath.Join(f.home, ".local", "share", "lxc", nameArg))
+	}
+	return "", nil
+}
+
+func (f *fakeRunner) cdir(name string) string {
+	return filepath.Join(f.home, ".local", "share", "lxc", name)
+}
+
+func (f *fakeRunner) fakeSnapshot(args []string) (string, error) {
+	if f.snaps == nil {
+		f.snaps = map[string][]string{}
+	}
+	if f.comments == nil {
+		f.comments = map[string]string{}
+	}
+	name := argValue(args, "-n")
+	switch {
+	case containsArg(args, "-L"):
+		list := f.snaps[name]
+		if len(list) == 0 {
+			return "No snapshots\n", nil
+		}
+		out := ""
+		for _, s := range list {
+			comment := f.comments[name+"\x00"+s]
+			if comment == "" {
+				comment = "null"
+			}
+			out += fmt.Sprintf("%s (%s) (%s)\n", s, filepath.Join(f.cdir(name), "snaps"), comment)
+		}
+		return out, nil
+	case containsArg(args, "-d"):
+		snap := argValue(args, "-d")
+		kept := []string{}
+		for _, s := range f.snaps[name] {
+			if s != snap {
+				kept = append(kept, s)
+			}
+		}
+		f.snaps[name] = kept
+		_ = os.RemoveAll(filepath.Join(f.cdir(name), "snaps", snap))
+		return "", nil
+	case containsArg(args, "-r"):
+		// restore in-place: rootfs bawaan terisi lagi
+		rootfs := filepath.Join(f.cdir(name), "rootfs")
+		_ = os.MkdirAll(filepath.Join(rootfs, "etc"), 0o755)
+		_ = os.WriteFile(filepath.Join(rootfs, "etc", "os-release"), []byte("restored\n"), 0o644)
+		return "", nil
+	default: // create
+		snap := fmt.Sprintf("snap%d", len(f.snaps[name]))
+		f.snaps[name] = append(f.snaps[name], snap)
+		if cf := argValue(args, "-c"); cf != "" {
+			if data, err := os.ReadFile(cf); err == nil {
+				f.comments[name+"\x00"+snap] = string(data)
+			}
+		}
+		rootfs := filepath.Join(f.cdir(name), "snaps", snap, "rootfs")
+		_ = os.MkdirAll(rootfs, 0o755)
+		if !f.snapEmpty {
+			_ = os.MkdirAll(filepath.Join(rootfs, "etc"), 0o755)
+			_ = os.WriteFile(filepath.Join(rootfs, "etc", "os-release"), []byte("snap\n"), 0o644)
+		}
+		_ = os.WriteFile(filepath.Join(f.cdir(name), "snaps", snap, "config"), []byte("# snap\n"), 0o644)
+		return "", nil
+	}
+}
+
+func containsArg(args []string, flag string) bool {
+	for _, a := range args {
+		if a == flag {
+			return true
+		}
+	}
+	return false
+}
+
+func (f *fakeRunner) fakeCopy(args []string) (string, error) {
+	src := argValue(args, "-n")
+	dst := argValue(args, "-N")
+	_ = os.MkdirAll(f.cdir(dst), 0o755)
+	conf := "lxc.uts.name = " + src + "\nlxc.rootfs.path = dir:/pool/" + src + "/rootfs\n"
+	_ = os.WriteFile(filepath.Join(f.cdir(dst), "config"), []byte(conf), 0o644)
+	if !f.copyEmpty {
+		_ = os.MkdirAll(filepath.Join(f.cdir(dst), "rootfs", "etc"), 0o755)
+		_ = os.WriteFile(filepath.Join(f.cdir(dst), "rootfs", "etc", "os-release"), []byte("clone\n"), 0o644)
 	}
 	return "", nil
 }

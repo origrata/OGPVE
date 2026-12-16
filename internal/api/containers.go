@@ -164,6 +164,152 @@ func (s *Server) handleDestroyContainer(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusAccepted, t)
 }
 
+func (s *Server) enqueueCTTask(w http.ResponseWriter, r *http.Request, ctid int, taskType string, params map[string]any) {
+	rawParams, _ := json.Marshal(params)
+	t, aerr := s.enqueueTask(r.Context(), userIDFrom(r), taskType, rawParams, "ct:"+strconv.Itoa(ctid))
+	if aerr != nil {
+		writeError(w, aerr.status, aerr.code, aerr.message)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, t)
+}
+
+// handleCreateCTSnapshot: POST /api/v1/containers/{ctid}/snapshots {name, description?}
+func (s *Server) handleCreateCTSnapshot(w http.ResponseWriter, r *http.Request) {
+	ctid, ok := parseCTID(w, r)
+	if !ok {
+		return
+	}
+	if _, ok := s.containerOr404(w, r, ctid); !ok {
+		return
+	}
+	var body struct {
+		Name        string `json:"name"`
+		Description string `json:"description,omitempty"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "body JSON tidak valid")
+		return
+	}
+	if !storageNameRe.MatchString(body.Name) {
+		writeError(w, http.StatusBadRequest, "bad_request", "nama snapshot harus [A-Za-z0-9_-] dan diawali alfanumerik")
+		return
+	}
+	if _, err := s.db.GetCTSnapshot(r.Context(), ctid, body.Name); err == nil {
+		writeError(w, http.StatusConflict, "already_exists", "nama snapshot sudah dipakai pada container ini")
+		return
+	}
+	s.enqueueCTTask(w, r, ctid, "ct.snapshot.create", map[string]any{
+		"ctid": ctid, "name": body.Name, "description": body.Description,
+	})
+}
+
+// handleListCTSnapshots: GET /api/v1/containers/{ctid}/snapshots
+func (s *Server) handleListCTSnapshots(w http.ResponseWriter, r *http.Request) {
+	ctid, ok := parseCTID(w, r)
+	if !ok {
+		return
+	}
+	if _, ok := s.containerOr404(w, r, ctid); !ok {
+		return
+	}
+	snaps, err := s.db.ListCTSnapshots(r.Context(), ctid)
+	if err != nil {
+		s.logger.Error("list snapshot container gagal", "error", err)
+		writeError(w, http.StatusInternalServerError, "internal", "gagal membaca snapshot container")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"snapshots": snaps})
+}
+
+func (s *Server) loadCTSnapshot(w http.ResponseWriter, r *http.Request, ctid int) (db.CTSnapshot, bool) {
+	snap, err := s.db.GetCTSnapshot(r.Context(), ctid, r.PathValue("snapName"))
+	if errors.Is(err, db.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "not_found", "snapshot tidak ada")
+		return db.CTSnapshot{}, false
+	}
+	if err != nil {
+		s.logger.Error("ambil snapshot container gagal", "error", err)
+		writeError(w, http.StatusInternalServerError, "internal", "gagal membaca snapshot container")
+		return db.CTSnapshot{}, false
+	}
+	return snap, true
+}
+
+// handleRollbackCTSnapshot: POST /api/v1/containers/{ctid}/snapshots/{snapName}/rollback
+func (s *Server) handleRollbackCTSnapshot(w http.ResponseWriter, r *http.Request) {
+	ctid, ok := parseCTID(w, r)
+	if !ok {
+		return
+	}
+	if _, ok := s.containerOr404(w, r, ctid); !ok {
+		return
+	}
+	snap, ok := s.loadCTSnapshot(w, r, ctid)
+	if !ok {
+		return
+	}
+	s.enqueueCTTask(w, r, ctid, "ct.snapshot.rollback", map[string]any{"ctid": ctid, "name": snap.Name})
+}
+
+// handleDeleteCTSnapshot: DELETE /api/v1/containers/{ctid}/snapshots/{snapName} (asinkron via task)
+func (s *Server) handleDeleteCTSnapshot(w http.ResponseWriter, r *http.Request) {
+	ctid, ok := parseCTID(w, r)
+	if !ok {
+		return
+	}
+	if _, ok := s.containerOr404(w, r, ctid); !ok {
+		return
+	}
+	snap, ok := s.loadCTSnapshot(w, r, ctid)
+	if !ok {
+		return
+	}
+	s.enqueueCTTask(w, r, ctid, "ct.snapshot.delete", map[string]any{"ctid": ctid, "name": snap.Name})
+}
+
+// handleCloneContainer: POST /api/v1/containers/{ctid}/clone {name, target_storage_id?}
+func (s *Server) handleCloneContainer(w http.ResponseWriter, r *http.Request) {
+	ctid, ok := parseCTID(w, r)
+	if !ok {
+		return
+	}
+	if _, ok := s.containerOr404(w, r, ctid); !ok {
+		return
+	}
+	var body struct {
+		Name            string `json:"name"`
+		TargetStorageID int64  `json:"target_storage_id,omitempty"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "body JSON tidak valid")
+		return
+	}
+	body.Name = strings.TrimSpace(body.Name)
+	if !ctNameRe.MatchString(body.Name) || len(body.Name) > 32 {
+		writeError(w, http.StatusBadRequest, "bad_request", "nama container clone harus [A-Za-z0-9-] diawali alfanumerik, maks 32 karakter")
+		return
+	}
+	existing, err := s.db.ListContainers(r.Context())
+	if err == nil {
+		for _, c := range existing {
+			if c.Name == body.Name {
+				writeError(w, http.StatusConflict, "already_exists", "nama container sudah dipakai")
+				return
+			}
+		}
+	}
+	if body.TargetStorageID > 0 {
+		if _, err := s.db.GetStorage(r.Context(), body.TargetStorageID); err != nil {
+			writeError(w, http.StatusBadRequest, "bad_request", "target_storage_id tidak ditemukan")
+			return
+		}
+	}
+	s.enqueueCTTask(w, r, ctid, "ct.clone", map[string]any{
+		"ctid": ctid, "name": body.Name, "target_storage_id": body.TargetStorageID,
+	})
+}
+
 // handleContainerConsole: WS /api/v1/containers/{ctid}/console
 func (s *Server) handleContainerConsole(w http.ResponseWriter, r *http.Request) {
 	ctid, ok := parseCTID(w, r)

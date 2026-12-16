@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/coder/websocket"
@@ -40,6 +41,10 @@ var allowedTaskTypes = map[string]bool{
 	"ct.freeze":              true,
 	"ct.unfreeze":            true,
 	"ct.destroy":             true,
+	"ct.snapshot.create":     true,
+	"ct.snapshot.rollback":   true,
+	"ct.snapshot.delete":     true,
+	"ct.clone":               true,
 }
 
 const inventoryResourceKey = "node:local:inventory"
@@ -119,6 +124,12 @@ func privilegeForTaskType(taskType string) authz.Privilege {
 		return authz.PrivVMAllocate
 	case "ct.destroy":
 		return authz.PrivVMDelete
+	case "ct.clone":
+		return authz.PrivVMClone
+	case "ct.snapshot.create", "ct.snapshot.delete":
+		return authz.PrivVMSnapshot
+	case "ct.snapshot.rollback":
+		return authz.PrivVMSnapshotRollback
 	default: // vm.start/stop/shutdown/reset/suspend/resume, ct.start/stop/...
 		return authz.PrivVMPowerMgmt
 	}
@@ -153,6 +164,14 @@ func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 		}
 		if err := json.Unmarshal(req.ParamsJSON, &p); err == nil && p.VMID > 0 {
 			resourceKey = "vm:" + strconv.Itoa(p.VMID)
+		}
+	}
+	if strings.HasPrefix(req.Type, "ct.") {
+		var p struct {
+			CTID int `json:"ctid"`
+		}
+		if err := json.Unmarshal(req.ParamsJSON, &p); err == nil && p.CTID > 0 {
+			resourceKey = "ct:" + strconv.Itoa(p.CTID)
 		}
 	}
 	t, aerr := s.enqueueTask(r.Context(), userIDFrom(r), req.Type, req.ParamsJSON, resourceKey)

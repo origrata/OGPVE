@@ -286,6 +286,22 @@ export const api = {
   ) => request<Task>(`/api/v1/containers/${ctid}/actions/${action}`, { method: 'POST' }),
   destroyContainer: (ctid: number) =>
     request<Task>(`/api/v1/containers/${ctid}`, { method: 'DELETE' }),
+  listCTSnapshots: (ctid: number) =>
+    request<{ snapshots: CTSnapshot[] }>(`/api/v1/containers/${ctid}/snapshots`),
+  createCTSnapshot: (ctid: number, name: string, description?: string) =>
+    request<Task>(`/api/v1/containers/${ctid}/snapshots`, {
+      method: 'POST',
+      body: JSON.stringify({ name, description }),
+    }),
+  rollbackCTSnapshot: (ctid: number, snapName: string) =>
+    request<Task>(`/api/v1/containers/${ctid}/snapshots/${snapName}/rollback`, { method: 'POST' }),
+  deleteCTSnapshot: (ctid: number, snapName: string) =>
+    request<Task>(`/api/v1/containers/${ctid}/snapshots/${snapName}`, { method: 'DELETE' }),
+  cloneContainer: (ctid: number, name: string, targetStorageId?: number) =>
+    request<Task>(`/api/v1/containers/${ctid}/clone`, {
+      method: 'POST',
+      body: JSON.stringify({ name, target_storage_id: targetStorageId }),
+    }),
 }
 
 export interface Group {
@@ -339,6 +355,15 @@ export interface Container {
   memory_mb: number
   bridge: string
   unprivileged: boolean
+  created_at: string
+}
+
+export interface CTSnapshot {
+  id: number
+  ctid: number
+  name: string
+  lxc_name: string
+  description: string
   created_at: string
 }
 
