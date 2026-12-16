@@ -106,6 +106,38 @@ func (c *QMPClient) readLine(ctx context.Context) ([]byte, error) {
 type Status struct {
 	Status  string `json:"status"`
 	Running bool   `json:"running"`
+	Uptime  *int64 `json:"uptime,omitempty"` // detik sejak VM start (bila dilaporkan QEMU)
+}
+
+// QueryBlockStatsRaw menjalankan query-blockstats dan mengembalikan return mentah.
+func (c *QMPClient) QueryBlockStatsRaw(ctx context.Context) (json.RawMessage, error) {
+	return c.Execute(ctx, "query-blockstats", nil)
+}
+
+// QueryBalloonMB membaca memori guest dari virtio-balloon (MB); 0 bila tak tersedia.
+func (c *QMPClient) QueryBalloonMB(ctx context.Context) (int64, error) {
+	raw, err := c.Execute(ctx, "query-balloon", nil)
+	if err != nil {
+		return 0, err
+	}
+	return ParseBalloonMB(raw), nil
+}
+
+// ParseBalloonMB mem-parse return query-balloon yang bisa berbentuk angka polos
+// (MB) pada QEMU lama maupun objek pada versi lain. Nilai tak masuk akal
+// (mis. placeholder UINT_MAX saat driver guest belum melapor) disaring pemanggil.
+func ParseBalloonMB(raw json.RawMessage) int64 {
+	var num int64
+	if err := json.Unmarshal(raw, &num); err == nil {
+		return num
+	}
+	var r struct {
+		Actual int64 `json:"actual"`
+	}
+	if err := json.Unmarshal(raw, &r); err == nil {
+		return r.Actual
+	}
+	return 0
 }
 
 // QueryStatus membaca status guest saat ini.

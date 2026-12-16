@@ -23,7 +23,8 @@ start/stop/shutdown/reset/suspend/resume sebagai task, dan console VNC lewat pro
 WebSocket. Teruji live: boot Ubuntu 26.04 minimal cloud image (UEFI) di KVM.
 Ditambah **snapshot internal qcow2 (VM stopped), clone penuh, template VM, dan
 backup/restore arsip penuh** — semuanya sebagai task dengan log (M6a–M6b), serta
-**installer node Ubuntu 26.04 + unit systemd** di `deploy/` (M6c, lihat `deploy/README.md`).
+**installer node Ubuntu 26.04 + unit systemd** di `deploy/` (M6c, lihat `deploy/README.md`)
+dan **metrics VM** (collector QMP//proc 10 dtk + grafik ECharts, M7).
 
 ## Menjalankan di mesin dev
 

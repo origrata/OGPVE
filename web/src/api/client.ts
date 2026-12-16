@@ -150,6 +150,22 @@ export const api = {
     }),
   deleteBackup: (backupId: string) =>
     request<{ status: string }>(`/api/v1/backups/${encodeURIComponent(backupId)}`, { method: 'DELETE' }),
+  vmMetrics: (vmid: number, limit = 120) =>
+    request<{ vmid: number; latest: MetricPoint | null; points: MetricPoint[] }>(
+      `/api/v1/vms/${vmid}/metrics?limit=${limit}`,
+    ),
+}
+
+export interface MetricPoint {
+  vmid: number
+  ts: string
+  cpu_percent: number
+  mem_rss_bytes: number
+  mem_guest_bytes: number
+  disk_read_bytes: number
+  disk_write_bytes: number
+  disk_read_bps: number
+  disk_write_bps: number
 }
 
 export interface Backup {

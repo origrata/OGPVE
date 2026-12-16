@@ -548,7 +548,7 @@ systemctl status ogpve-agent ogpve-api
 - [x] Driver QEMU runtime (M5): launch qemu-system + QMP, start/stop/shutdown/reset/suspend/resume sebagai task, firmware OVMF (vars per-VM), cloud-init ISO (genisoimage), console VNC via WS proxy + noVNC — teruji live boot Ubuntu 26.04 minimal cloud image. Mode bridge penuh menunggu installer node (vmbr0 + qemu-bridge-helper); bila bridge/helper absen runtime jatuh ke user-mode dengan peringatan di log task
 - [x] Mesin task (M3): antrean DB + worker agent, kunci resource, progres/log/cancel, stream WS, halaman Tasks — diuji end-to-end dengan task `node.inventory.refresh`
 - [x] Console noVNC via WSS (M5, teruji live)
-- [ ] Metrics dasar per VM/node dari QMP
+- [x] Metrics dasar per VM (M7): collector agent 10 dtk — CPU% dari /proc, disk I/O dari QMP blockstats, memori RSS host + balloon guest; disimpan di `vm_metrics` (retensi 7 hari), ditampilkan sebagai grafik ECharts di detail VM
 - [x] Snapshot disk internal qcow2 (M6a, VM stopped): create/rollback/delete sebagai task; clone penuh; template & convert-to-vm
 - [x] Backup/restore sederhana (M6b): arsip penuh saat VM stopped (metadata.json + disk qcow2) ke storage pilihan, restore membuat VM baru, hapus arsip — jadwal/retensi/live-backup menyusul
 - [x] Installer script + systemd (M6c): `deploy/install.sh` (idempotent, `--dry-run`, bridge netplan berkonfirmasi, unit agent/API) — uji aktual di node Ubuntu 26.04 fisik/VM khusus menyusul; di mesin dev hanya dry-run

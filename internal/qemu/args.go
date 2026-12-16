@@ -121,6 +121,7 @@ func Generate(cfg Config) ([]string, error) {
 	args = append(args, "-name", cfg.Name)
 	args = append(args, "-machine", machine+",accel=kvm")
 	args = append(args, "-cpu", "host")
+	args = append(args, "-device", "virtio-balloon-pci,id=balloon0")
 	args = append(args, "-smp", fmt.Sprint(cfg.Cores))
 	args = append(args, "-m", fmt.Sprint(cfg.MemoryMB))
 

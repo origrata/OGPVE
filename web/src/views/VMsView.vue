@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { h, onMounted, reactive, ref } from 'vue'
+import { h, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import * as echarts from 'echarts'
 import { useRouter } from 'vue-router'
 import {
   NAlert,
@@ -22,7 +23,7 @@ import {
   type DataTableColumns,
 } from 'naive-ui'
 import AppLayout from '../layouts/AppLayout.vue'
-import { api, type Backup, type Storage, type VM, type VMDetail, type VMSnapshot } from '../api/client'
+import { api, type Backup, type MetricPoint, type Storage, type VM, type VMDetail, type VMSnapshot } from '../api/client'
 
 const dialog = useDialog()
 const message = useMessage()
@@ -43,6 +44,12 @@ const backups = ref<Backup[]>([])
 const backupStorageId = ref<number | null>(null)
 const restoreFor = ref<string | null>(null)
 const restoreForm = reactive({ name: '', target_storage_id: null as number | null })
+const metricPoints = ref<MetricPoint[]>([])
+const metricLatest = ref<MetricPoint | null>(null)
+const metricMode = ref<'cpu' | 'disk' | 'mem'>('cpu')
+const chartEl = ref<HTMLElement | null>(null)
+let chart: echarts.ECharts | null = null
+let metricsTimer: ReturnType<typeof setInterval> | undefined
 
 const form = reactive({
   name: '',
@@ -115,6 +122,8 @@ async function selectVM(row: VM) {
     if (backupStorageId.value == null && storages.value.length > 0) {
       backupStorageId.value = storages.value[0].id
     }
+    await loadMetrics()
+    restartMetricsPolling()
   } catch (e) {
     error.value = e instanceof Error ? e.message : 'Gagal memuat detail VM'
   }
@@ -283,6 +292,90 @@ const backupColumns: DataTableColumns<Backup> = [
         ],
       }),
   },
+]
+
+function stopMetricsPolling() {
+  if (metricsTimer) {
+    clearInterval(metricsTimer)
+    metricsTimer = undefined
+  }
+}
+
+function restartMetricsPolling() {
+  stopMetricsPolling()
+  const status = selected.value?.vm.status
+  if (status === 'running' || status === 'paused') {
+    metricsTimer = setInterval(() => void loadMetrics(), 5000)
+  }
+}
+
+async function loadMetrics() {
+  if (!selected.value) return
+  try {
+    const resp = await api.vmMetrics(selected.value.vm.vmid, 120)
+    metricPoints.value = resp.points
+    metricLatest.value = resp.latest
+    await nextTick()
+    renderMetricChart()
+  } catch {
+    // metrik bersifat best-effort di UI; kegagalan tidak menutupi detail VM
+  }
+}
+
+function renderMetricChart() {
+  if (!chartEl.value) return
+  if (!chart) {
+    chart = echarts.init(chartEl.value)
+  }
+  const points = metricPoints.value
+  const times = points.map((p) => p.ts)
+  let series: echarts.LineSeriesOption[] = []
+  let yName = ''
+  if (metricMode.value === 'cpu') {
+    yName = '%'
+    series = [{ name: 'CPU %', type: 'line', showSymbol: false, data: points.map((p) => p.cpu_percent) }]
+  } else if (metricMode.value === 'disk') {
+    yName = 'B/s'
+    series = [
+      { name: 'Baca', type: 'line', showSymbol: false, data: points.map((p) => Math.round(p.disk_read_bps)) },
+      { name: 'Tulis', type: 'line', showSymbol: false, data: points.map((p) => Math.round(p.disk_write_bps)) },
+    ]
+  } else {
+    yName = 'byte'
+    const useGuest = points.some((p) => p.mem_guest_bytes > 0)
+    series = [
+      {
+        name: useGuest ? 'Memori guest' : 'Memori RSS host',
+        type: 'line',
+        showSymbol: false,
+        data: points.map((p) => (useGuest ? p.mem_guest_bytes : p.mem_rss_bytes)),
+      },
+    ]
+  }
+  chart.setOption(
+    {
+      tooltip: { trigger: 'axis' },
+      legend: series.length > 1 ? {} : undefined,
+      grid: { left: 56, right: 16, top: 32, bottom: 36 },
+      xAxis: { type: 'category', data: times, axisLabel: { fontSize: 10 } },
+      yAxis: { type: 'value', name: yName, axisLabel: { fontSize: 10 } },
+      series,
+    },
+    true,
+  )
+  chart.resize()
+}
+
+onBeforeUnmount(() => {
+  stopMetricsPolling()
+  chart?.dispose()
+  chart = null
+})
+
+const metricModeOptions = [
+  { label: 'CPU %', value: 'cpu' },
+  { label: 'Disk baca/tulis', value: 'disk' },
+  { label: 'Memori', value: 'mem' },
 ]
 
 const snapshotColumns: DataTableColumns<VMSnapshot> = [
@@ -476,6 +569,28 @@ onMounted(() => void loadAll())
       <n-text strong style="display: block; margin-bottom: 6px">Pratinjau perintah QEMU (M4)</n-text>
       <pre class="qemu-cmd">{{ qemuCommand }}</pre>
       <n-text depth="3" style="font-size: 12px">{{ qemuNote }}</n-text>
+    </n-card>
+
+    <n-card v-if="selected" title="Metrik VM" style="margin-top: 16px">
+      <template #header-extra>
+        <n-space align="center">
+          <n-select v-model:value="metricMode" :options="metricModeOptions" size="small" style="width: 170px" @update:value="renderMetricChart" />
+          <n-button size="small" @click="loadMetrics">Muat ulang</n-button>
+        </n-space>
+      </template>
+      <n-descriptions v-if="metricLatest" :column="4" size="small" style="margin-bottom: 12px">
+        <n-descriptions-item label="CPU">{{ metricLatest.cpu_percent.toFixed(1) }}%</n-descriptions-item>
+        <n-descriptions-item label="Disk b/t">{{ fmtSize(metricLatest.disk_read_bps) }}/s · {{ fmtSize(metricLatest.disk_write_bps) }}/s</n-descriptions-item>
+        <n-descriptions-item label="Memori">
+          {{ metricLatest.mem_guest_bytes > 0 ? fmtSize(metricLatest.mem_guest_bytes) + ' (guest)' : fmtSize(metricLatest.mem_rss_bytes) + ' RSS' }}
+        </n-descriptions-item>
+        <n-descriptions-item label="Sampel terakhir">{{ metricLatest.ts }}</n-descriptions-item>
+      </n-descriptions>
+      <div ref="chartEl" style="height: 260px" />
+      <n-empty v-if="metricPoints.length === 0" description="Belum ada sampel metrik — start VM untuk mulai mengumpulkan" style="padding: 16px 0" />
+      <n-text depth="3" style="display: block; margin-top: 8px; font-size: 12px">
+        Agent mengumpulkan tiap 10 detik (CPU dari /proc, disk dari QMP blockstats, memori dari balloon/RSS). Retensi 7 hari.
+      </n-text>
     </n-card>
 
     <n-card v-if="selected" title="Snapshot (qcow2, VM stopped)" style="margin-top: 16px">
