@@ -42,6 +42,20 @@ func main() {
 	}
 
 	srv := api.NewServer(store, *agentURL, logger, webui.Root())
+	// Kunci enkripsi MFA (opt-in): tanpa kunci, enrollment MFA nonaktif (503),
+	// login user tanpa MFA tetap berjalan normal. Kunci hilang = rahasia MFA
+	// yang sudah aktif tidak bisa didekripsi — wajib dicadangkan bersama api.env.
+	if keyB64 := os.Getenv("OGPVE_ENCRYPTION_KEY"); keyB64 != "" {
+		key, err := auth.LoadEncryptionKey(keyB64)
+		if err != nil {
+			logger.Error("OGPVE_ENCRYPTION_KEY tidak valid", "error", err)
+			os.Exit(1)
+		}
+		srv.SetMFAKey(key)
+		logger.Info("kunci enkripsi MFA dimuat")
+	} else {
+		logger.Warn("OGPVE_ENCRYPTION_KEY kosong — enrollment MFA dinonaktifkan sampai kunci diset")
+	}
 	server := &http.Server{
 		Addr:              *listen,
 		Handler:           srv.Handler(),

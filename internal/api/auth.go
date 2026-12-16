@@ -109,26 +109,34 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		s.limiter.success(key)
 	}
 
-	rawToken, err := auth.GenerateToken()
-	if err != nil {
-		s.logger.Error("buat token gagal", "error", err)
-		writeError(w, http.StatusInternalServerError, "internal", "gagal membuat sesi")
+	// User dengan MFA aktif: kata sandi benar baru membuka langkah kedua.
+	if user.MFAEnabled {
+		if !s.mfaKeyOr503(w) {
+			return
+		}
+		rawChallenge, err := auth.GenerateToken()
+		if err != nil {
+			s.logger.Error("buat challenge MFA gagal", "error", err)
+			writeError(w, http.StatusInternalServerError, "internal", "gagal membuat tantangan MFA")
+			return
+		}
+		if err := s.db.CreateMFAChallenge(r.Context(), auth.HashToken(rawChallenge), user.ID, time.Now().Add(mfaChallengeTTL)); err != nil {
+			s.logger.Error("simpan challenge MFA gagal", "error", err)
+			writeError(w, http.StatusInternalServerError, "internal", "gagal membuat tantangan MFA")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"mfa_required": true,
+			"challenge_id": rawChallenge,
+			"user":         map[string]any{"username": user.Username, "role": user.Role},
+		})
 		return
 	}
-	if err := s.db.CreateSession(r.Context(), auth.HashToken(rawToken), user.ID, time.Now().Add(sessionTTL)); err != nil {
+	if err := s.createSessionCookie(w, r, user); err != nil {
 		s.logger.Error("simpan sesi gagal", "error", err)
 		writeError(w, http.StatusInternalServerError, "internal", "gagal membuat sesi")
 		return
 	}
-	http.SetCookie(w, &http.Cookie{
-		Name:     SessionCookie,
-		Value:    rawToken,
-		Path:     "/",
-		MaxAge:   int(sessionTTL.Seconds()),
-		HttpOnly: true,
-		Secure:   r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https",
-		SameSite: http.SameSiteLaxMode,
-	})
 	s.logger.Info("login berhasil", "username", user.Username)
 	uid := user.ID
 	s.audit(r.Context(), &uid, user.Username, "auth.login", user.Username, "success", remoteIP(r))

@@ -401,8 +401,15 @@ enkripsi disk: fase lanjutan.
 
 Meniru pola Proxmox yang terbukti:
 
-- **Autentikasi**: username+password (hash Argon2id/bcrypt), sesi/token expiry, API token
-  per-user (hash disimpan, ditampilkan sekali), opsi MFA fase lanjut, rate-limit login.
+- **Autentikasi**: username+password (hash Argon2id), sesi/token expiry, rate-limit login,
+  audit login & semua mutasi terproteksi (termasuk penolakan 403).
+- **MFA opt-in (M13, keputusan produk)**: **tidak aktif secara default untuk user mana pun**.
+  Hanya administrator (`User.Modify`) yang boleh mengaktifkan/nonaktifkan MFA — untuk
+  dirinya sendiri maupun user lain; user biasa tidak bisa enroll/disable sendiri.
+  Aktivasi wajib dibuktikan kode TOTP (secret pending terenkripsi AES-256-GCM dengan
+  `OGPVE_ENCRYPTION_KEY`; recovery code sekali pakai diterbitkan saat aktivasi).
+  Login user ber-MFA menjadi dua langkah (sandi → tantangan TOTP/recovery yang berlaku 5 menit).
+  Tanpa kunci di server, enrollment ditolak 503 dan login user non-MFA tetap normal.
 - **RBAC/ACL berbasis path** (contoh):
   ```text
   /                        (global)
@@ -560,7 +567,7 @@ login console → restart dari panel → backup → restore ke VM baru, semua te
 
 ### Fase 2 — Kematangan single-node
 LXC (M8: spike+ADR-0001, driver CLI `lxc` deb, create/destroy/live-start sebagai task + console PTY — start terverifikasi gagal-di-host-dev karena kebijakan AppArmor kernel, teruji create/destroy; boot aktual menunggu node Ubuntu 26.04), template & clone (VM sudah M6a), UEFI/OVMF (sudah M5), ZFS, guest-agent (M10: kanal virtio-serial + QGA langsung via socket, IP/hostname/OS guest ter-cache & tampil di UI, teruji live), penjadwalan backup (sudah M9),
-RBAC role-based + audit log (M12: privilege granular per endpoint, role administrator/operator/viewer, manajemen user, audit login & mutasi termasuk penolakan 403; ACL per-objek /vms/{id} menyusul di atas titik `authz.Has`), firewall dasar, MFA, notifikasi.
+RBAC role-based + audit log (M12: privilege granular per endpoint, role administrator/operator/viewer, manajemen user, audit login & mutasi termasuk penolakan 403; ACL per-objek /vms/{id} menyusul di atas titik `authz.Has`), firewall dasar, MFA opt-in khusus administrator (M13: tidak default; enroll/confirm/disable hanya User.Modify untuk admin/user, login dua langkah + recovery code), notifikasi.
 
 ### Fase 3 — Cluster
 PostgreSQL, join node, storage bersama (NFS/iSCSI), migrasi live, reordering VMID global,

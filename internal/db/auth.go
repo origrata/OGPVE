@@ -12,34 +12,40 @@ var ErrNotFound = errors.New("tidak ditemukan")
 
 // UserRecord adalah baris user internal (termasuk hash; JANGAN diekspos apa adanya ke API).
 type UserRecord struct {
-	ID           int64  `json:"id"`
-	Username     string `json:"username"`
-	PasswordHash string `json:"-"`
-	Role         string `json:"role"`
+	ID            int64  `json:"id"`
+	Username      string `json:"username"`
+	PasswordHash  string `json:"-"`
+	Role          string `json:"role"`
+	MFAEnabled    bool   `json:"-"`
+	MFASecretEnc  string `json:"-"`
+	MFAPendingEnc string `json:"-"`
 }
 
 // PublicUser adalah bentuk user yang aman untuk respons API.
 type PublicUser struct {
-	ID       int64  `json:"id"`
-	Username string `json:"username"`
-	Role     string `json:"role"`
+	ID         int64  `json:"id"`
+	Username   string `json:"username"`
+	Role       string `json:"role"`
+	MFAEnabled bool   `json:"mfa_enabled"`
 }
 
-// ToPublic membuang password hash dari record internal.
+// ToPublic membuang password hash & rahasia MFA dari record internal.
 func (u UserRecord) ToPublic() PublicUser {
-	return PublicUser{ID: u.ID, Username: u.Username, Role: u.Role}
+	return PublicUser{ID: u.ID, Username: u.Username, Role: u.Role, MFAEnabled: u.MFAEnabled}
 }
 
 func scanUser(row interface{ Scan(dest ...any) error }) (UserRecord, error) {
 	var u UserRecord
-	err := row.Scan(&u.ID, &u.Username, &u.PasswordHash, &u.Role)
+	var mfaEnabled int
+	err := row.Scan(&u.ID, &u.Username, &u.PasswordHash, &u.Role, &mfaEnabled, &u.MFASecretEnc, &u.MFAPendingEnc)
 	if errors.Is(err, sql.ErrNoRows) {
 		return UserRecord{}, ErrNotFound
 	}
+	u.MFAEnabled = mfaEnabled != 0
 	return u, err
 }
 
-const userColumns = `id, username, password_hash, role`
+const userColumns = `id, username, password_hash, role, mfa_enabled, mfa_secret_enc, mfa_pending_enc`
 
 // CountUsers menghitung user (untuk keputusan seed admin pertama).
 func (s *Store) CountUsers(ctx context.Context) (int, error) {
@@ -81,7 +87,7 @@ func (s *Store) CreateSession(ctx context.Context, tokenHash string, userID int6
 // SessionUser mengembalikan user pemilik sesi bila token ada dan belum kedaluwarsa.
 func (s *Store) SessionUser(ctx context.Context, tokenHash string) (UserRecord, error) {
 	return scanUser(s.DB.QueryRowContext(ctx, `
-		SELECT u.id, u.username, u.password_hash, u.role
+		SELECT u.id, u.username, u.password_hash, u.role, u.mfa_enabled, u.mfa_secret_enc, u.mfa_pending_enc
 		FROM sessions s JOIN users u ON u.id = s.user_id
 		WHERE s.token_hash = ? AND s.expires_at > ?`,
 		tokenHash, time.Now().UTC().Format(time.RFC3339)))

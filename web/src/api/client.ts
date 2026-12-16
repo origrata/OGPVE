@@ -2,6 +2,7 @@ export interface ApiUser {
   id: number
   username: string
   role: string
+  mfa_enabled?: boolean
 }
 
 export interface NodeInfo {
@@ -76,13 +77,36 @@ export interface TaskLog {
   message: string
 }
 
+export interface LoginResponse {
+  user?: ApiUser
+  mfa_required?: boolean
+  challenge_id?: string
+}
+
 export const api = {
   me: () => request<{ user: ApiUser }>('/api/v1/auth/me'),
   login: (username: string, password: string) =>
-    request<{ user: ApiUser }>('/api/v1/auth/login', {
+    request<LoginResponse>('/api/v1/auth/login', {
       method: 'POST',
       body: JSON.stringify({ username, password }),
     }),
+  mfaVerify: (challengeId: string, code: string) =>
+    request<{ user: ApiUser }>('/api/v1/auth/mfa/verify', {
+      method: 'POST',
+      body: JSON.stringify({ challenge_id: challengeId, code }),
+    }),
+  enrollMFA: (userId: number) =>
+    request<{ user_id: number; otpauth_uri: string; secret_base32: string; pending: boolean }>(
+      `/api/v1/users/${userId}/mfa/enroll`,
+      { method: 'POST' },
+    ),
+  confirmMFA: (userId: number, code: string) =>
+    request<{ mfa_enabled: boolean; recovery_codes: string[] }>(`/api/v1/users/${userId}/mfa/confirm`, {
+      method: 'POST',
+      body: JSON.stringify({ code }),
+    }),
+  disableMFA: (userId: number) =>
+    request<{ mfa_enabled: boolean }>(`/api/v1/users/${userId}/mfa`, { method: 'DELETE' }),
   logout: () => request<{ status: string }>('/api/v1/auth/logout', { method: 'POST' }),
   nodeInfo: () => request<NodeInfo>('/api/v1/nodes/local/info'),
   listTasks: () => request<{ tasks: Task[] }>('/api/v1/tasks?limit=100'),

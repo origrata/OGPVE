@@ -215,6 +215,18 @@ API_ENV_LINES=(
 if [[ -n "${OGPVE_ADMIN_PASSWORD:-}" ]]; then
   API_ENV_LINES+=("OGPVE_ADMIN_PASSWORD=${OGPVE_ADMIN_PASSWORD}")
 fi
+# Kunci enkripsi MFA: digenerate sekali saat api.env pertama dibuat.
+# KEHILANGAN KUNCI INI = rahasia TOTP yang sudah aktif tidak bisa didekripsi
+# (user MFA terkunci sampai administrator menonaktifkan MFA mereka) — cadangkan api.env.
+if [[ -n "${OGPVE_ENCRYPTION_KEY:-}" ]]; then
+  API_ENV_LINES+=("OGPVE_ENCRYPTION_KEY=${OGPVE_ENCRYPTION_KEY}")
+elif [[ "${DRY_RUN}" -eq 1 ]]; then
+  API_ENV_LINES+=("OGPVE_ENCRYPTION_KEY=<digenerate-saat-install-asli>")
+elif command -v openssl >/dev/null 2>&1; then
+  API_ENV_LINES+=("OGPVE_ENCRYPTION_KEY=$(openssl rand -base64 32)")
+else
+  warn "openssl tidak ditemukan — OGPVE_ENCRYPTION_KEY tidak digenerate; enrollment MFA nonaktif sampai kunci diset manual."
+fi
 write_env_if_absent /etc/ogpve/api.env "${API_ENV_LINES[@]}"
 
 write_env_if_absent /etc/ogpve/agent.env \

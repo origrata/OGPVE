@@ -10,6 +10,7 @@ import {
   NInput,
   NSelect,
   NSpace,
+  NTag,
   useDialog,
   useMessage,
   type DataTableColumns,
@@ -17,6 +18,7 @@ import {
 import AppLayout from '../layouts/AppLayout.vue'
 import { api, type ApiUser } from '../api/client'
 import { useAuthStore } from '../stores/auth'
+import QRCode from 'qrcode'
 
 const dialog = useDialog()
 const message = useMessage()
@@ -50,12 +52,22 @@ const columns: DataTableColumns<ApiUser> = [
       }),
   },
   {
+    title: 'MFA',
+    key: 'mfa_enabled',
+    width: 110,
+    render: (row) =>
+      h(NTag, { size: 'small', type: row.mfa_enabled ? 'success' : 'default' }, { default: () => (row.mfa_enabled ? 'aktif' : 'nonaktif') }),
+  },
+  {
     title: 'Aksi',
     key: 'actions',
-    width: 160,
+    width: 330,
     render: (row) =>
       h(NSpace, null, {
         default: () => [
+          row.mfa_enabled
+            ? h(NButton, { size: 'tiny', type: 'warning', onClick: () => confirmDisableMFA(row) }, { default: () => 'Nonaktifkan MFA' })
+            : h(NButton, { size: 'tiny', type: 'primary', onClick: () => void startEnroll(row) }, { default: () => 'Aktifkan MFA' }),
           h(NButton, { size: 'tiny', onClick: () => resetPassword(row) }, { default: () => 'Reset sandi' }),
           h(
             NButton,
@@ -149,6 +161,69 @@ function confirmDelete(row: ApiUser) {
     onPositiveClick: async () => {
       await api.deleteUser(row.id)
       message.success('User terhapus')
+      await load()
+    },
+  })
+}
+
+async function startEnroll(row: ApiUser) {
+  error.value = ''
+  try {
+    const enroll = await api.enrollMFA(row.id)
+    const qrUrl = await QRCode.toDataURL(enroll.otpauth_uri, { width: 220, margin: 1 })
+    let code = ''
+    dialog.create({
+      title: `Aktifkan MFA untuk ${row.username}`,
+      showIcon: false,
+      content: () =>
+        h('div', [
+          h('p', { style: 'margin:0 0 8px' }, 'Pindai QR ini dengan aplikasi authenticator (atau ketik secret manual), lalu masukkan kode 6 digitnya:'),
+          h('img', { src: qrUrl, alt: 'QR MFA', style: 'display:block;margin:0 auto 8px;background:#fff;padding:8px;border-radius:8px' }),
+          h('p', { style: 'margin:0 0 8px;font-size:12px;word-break:break-all' }, `Secret: ${enroll.secret_base32}`),
+          h(NInput, {
+            placeholder: 'Kode 6 digit dari authenticator',
+            onInput: (v: string) => {
+              code = v
+            },
+          }),
+        ]),
+      positiveText: 'Aktifkan',
+      negativeText: 'Batal',
+      onPositiveClick: async () => {
+        try {
+          const resp = await api.confirmMFA(row.id, code.trim())
+          dialog.info({
+            title: 'MFA aktif — simpan recovery codes ini',
+            showIcon: false,
+            content: () =>
+              h('div', [
+                h('p', { style: 'margin:0 0 8px' }, 'Setiap kode hanya bisa dipakai sekali. Simpan di tempat aman — tidak akan ditampilkan lagi:'),
+                h('pre', { style: 'font-size:14px;line-height:1.7;margin:0' }, resp.recovery_codes.join('\n')),
+              ]),
+            positiveText: 'Sudah disimpan',
+          })
+          message.success(`MFA ${row.username} aktif`)
+          await load()
+        } catch (e) {
+          error.value = e instanceof Error ? e.message : 'Konfirmasi MFA gagal'
+          return false
+        }
+      },
+    })
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : 'Gagal memulai enrollment MFA'
+  }
+}
+
+function confirmDisableMFA(row: ApiUser) {
+  dialog.warning({
+    title: 'Nonaktifkan MFA',
+    content: `Nonaktifkan MFA untuk ${row.username}? Login-nya kembali hanya kata sandi.`,
+    positiveText: 'Nonaktifkan',
+    negativeText: 'Batal',
+    onPositiveClick: async () => {
+      await api.disableMFA(row.id)
+      message.success(`MFA ${row.username} dinonaktifkan`)
       await load()
     },
   })

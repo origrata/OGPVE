@@ -28,6 +28,7 @@ type Server struct {
 	logger   *slog.Logger
 	limiter  *loginLimiter
 	webFS    fs.FS // filesystem hasil build Vue (internal/webui/dist); boleh nil -> root JSON
+	mfaKey   []byte
 }
 
 // NewServer membuat Server; db boleh nil hanya untuk test handler non-DB,
@@ -51,6 +52,10 @@ func (s *Server) Handler() http.Handler {
 	})
 	mux.HandleFunc("GET /ready", s.handleReady)
 	mux.HandleFunc("POST /api/v1/auth/login", s.handleLogin)
+	mux.HandleFunc("POST /api/v1/auth/mfa/verify", s.handleMFAVerify)
+	mux.HandleFunc("POST /api/v1/users/{id}/mfa/enroll", s.requirePrivilege(authz.PrivUserModify, s.handleMFAEnroll))
+	mux.HandleFunc("POST /api/v1/users/{id}/mfa/confirm", s.requireAuth(s.handleMFAConfirm))
+	mux.HandleFunc("DELETE /api/v1/users/{id}/mfa", s.requirePrivilege(authz.PrivUserModify, s.handleMFADisable))
 	mux.HandleFunc("POST /api/v1/auth/logout", s.requireAuth(s.handleLogout))
 	mux.HandleFunc("GET /api/v1/auth/me", s.requireAuth(s.handleMe))
 	// Manajemen user (khusus administrator pada praktiknya: hanya role itu yang punya User.Modify)

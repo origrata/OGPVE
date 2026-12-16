@@ -23,6 +23,11 @@ Login pertama: set `OGPVE_ADMIN_PASSWORD` di environment sebelum menjalankan ins
 (ditulis ke `/etc/ogpve/api.env` mode 0640), atau biarkan kosong — API membuat password
 acak dan mencetaknya **sekali** di log: `journalctl -u ogpve-api | grep -i password`.
 
+MFA bersifat opt-in: installer meng-generate `OGPVE_ENCRYPTION_KEY` ke `api.env` sekali saja.
+**Cadangkan file itu** — kehilangan kunci membuat secret TOTP user yang sudah aktif tidak
+bisa didekripsi (administrator lalu menonaktifkan MFA mereka dari halaman Users).
+MFA hanya bisa diaktifkan administrator untuk dirinya/user lain dari halaman Users & Roles.
+
 Pratinjau tanpa mengubah apa pun (aman di mesin dev mana pun):
 
 ```bash
