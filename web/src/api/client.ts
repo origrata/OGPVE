@@ -117,6 +117,34 @@ export const api = {
     ),
   vmAction: (vmid: number, action: 'start' | 'stop' | 'shutdown' | 'reset' | 'suspend' | 'resume') =>
     request<Task>(`/api/v1/vms/${vmid}/actions/${action}`, { method: 'POST' }),
+  listSnapshots: (vmid: number) =>
+    request<{ snapshots: VMSnapshot[] }>(`/api/v1/vms/${vmid}/snapshots`),
+  createSnapshot: (vmid: number, name: string, description: string) =>
+    request<Task>(`/api/v1/vms/${vmid}/snapshots`, {
+      method: 'POST',
+      body: JSON.stringify({ name, description }),
+    }),
+  rollbackSnapshot: (vmid: number, snapName: string) =>
+    request<Task>(`/api/v1/vms/${vmid}/snapshots/${encodeURIComponent(snapName)}/rollback`, { method: 'POST' }),
+  deleteSnapshot: (vmid: number, snapName: string) =>
+    request<Task>(`/api/v1/vms/${vmid}/snapshots/${encodeURIComponent(snapName)}`, { method: 'DELETE' }),
+  cloneVM: (vmid: number, name: string, targetStorageId?: number | null) =>
+    request<Task>(`/api/v1/vms/${vmid}/clone`, {
+      method: 'POST',
+      body: JSON.stringify({ name, target_storage_id: targetStorageId ?? 0 }),
+    }),
+  makeTemplate: (vmid: number) =>
+    request<VMDetail>(`/api/v1/vms/${vmid}/actions/make-template`, { method: 'POST' }),
+  convertToVM: (vmid: number) =>
+    request<VMDetail>(`/api/v1/vms/${vmid}/actions/convert-to-vm`, { method: 'POST' }),
+}
+
+export interface VMSnapshot {
+  id: number
+  vm_id: number
+  name: string
+  description: string
+  created_at: string
 }
 
 export async function uploadISO(storageId: number, file: File): Promise<StorageFile> {

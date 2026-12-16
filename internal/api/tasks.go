@@ -24,6 +24,10 @@ var allowedTaskTypes = map[string]bool{
 	"vm.reset":               true,
 	"vm.suspend":             true,
 	"vm.resume":              true,
+	"vm.clone":               true,
+	"vm.snapshot.create":     true,
+	"vm.snapshot.rollback":   true,
+	"vm.snapshot.delete":     true,
 }
 
 const inventoryResourceKey = "node:local:inventory"

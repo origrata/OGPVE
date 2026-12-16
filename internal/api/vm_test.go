@@ -171,6 +171,23 @@ func TestVMActionEnqueuesTask(t *testing.T) {
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("console VM mati -> %d %s, harap 409", rec.Code, rec.Body.String())
 	}
+
+	// Jadikan template (langsung): pertama 200 template=true, kedua 409.
+	rec = doJSON(t, h, cookie, http.MethodPost, "/api/v1/vms/100/actions/make-template", "")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"template":true`) {
+		t.Fatalf("make-template -> %d %s", rec.Code, rec.Body.String())
+	}
+	rec = doJSON(t, h, cookie, http.MethodPost, "/api/v1/vms/100/actions/make-template", "")
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("make-template dobel -> %d, harap 409", rec.Code)
+	}
+	// Snapshot pada VM template stopped boleh diantrekan (resource vm:100 masih
+	// terkunci task start dari atas pada test ini, jadi di sini cukup pastikan
+	// validasi nama buruk ditolak sebelum antrean dicek).
+	rec = doJSON(t, h, cookie, http.MethodPost, "/api/v1/vms/100/snapshots", `{"name":"nama buruk!"}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("snapshot nama buruk -> %d, harap 400", rec.Code)
+	}
 }
 
 func itoa64(v int64) string { return strconv.FormatInt(v, 10) }

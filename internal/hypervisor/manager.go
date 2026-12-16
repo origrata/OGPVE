@@ -21,6 +21,7 @@ import (
 	"ogpve/internal/db"
 	"ogpve/internal/qemu"
 	"ogpve/internal/task"
+	"ogpve/internal/vmimg"
 	"ogpve/internal/vmplan"
 )
 
@@ -67,12 +68,16 @@ func (m *Manager) shutdownTimeout() time.Duration {
 // Handlers memetakan tipe task lifecycle ke fungsi manager.
 func (m *Manager) Handlers() map[string]task.Handler {
 	return map[string]task.Handler{
-		"vm.start":    m.handleStart,
-		"vm.stop":     func(tc *task.Context) error { return m.qmpAction(tc, "stop") },
-		"vm.shutdown": func(tc *task.Context) error { return m.qmpAction(tc, "shutdown") },
-		"vm.reset":    func(tc *task.Context) error { return m.qmpAction(tc, "reset") },
-		"vm.suspend":  func(tc *task.Context) error { return m.qmpAction(tc, "suspend") },
-		"vm.resume":   func(tc *task.Context) error { return m.qmpAction(tc, "resume") },
+		"vm.start":             m.handleStart,
+		"vm.stop":              func(tc *task.Context) error { return m.qmpAction(tc, "stop") },
+		"vm.shutdown":          func(tc *task.Context) error { return m.qmpAction(tc, "shutdown") },
+		"vm.reset":             func(tc *task.Context) error { return m.qmpAction(tc, "reset") },
+		"vm.suspend":           func(tc *task.Context) error { return m.qmpAction(tc, "suspend") },
+		"vm.resume":            func(tc *task.Context) error { return m.qmpAction(tc, "resume") },
+		"vm.clone":             m.handleClone,
+		"vm.snapshot.create":   m.handleSnapshotCreate,
+		"vm.snapshot.rollback": m.handleSnapshotRollback,
+		"vm.snapshot.delete":   m.handleSnapshotDelete,
 	}
 }
 
@@ -291,6 +296,9 @@ func (m *Manager) handleStart(tc *task.Context) error {
 	if err != nil {
 		return fmt.Errorf("VM %d tidak ditemukan: %w", p.VMID, err)
 	}
+	if detail.VM.Template {
+		return fmt.Errorf("VM %d adalah template dan tidak bisa dijalankan; clone dulu untuk menjalankannya", p.VMID)
+	}
 	tc.Log("start VM %d (%s)", detail.VM.VMID, detail.VM.Name)
 	tc.Progress(5)
 
@@ -450,6 +458,215 @@ func (m *Manager) qmpAction(tc *task.Context, action string) error {
 	}
 	tc.Progress(100)
 	return nil
+}
+
+// --- Snapshot & clone (M6a: offline/stopped saja) ---
+
+type snapshotParams struct {
+	VMID        int    `json:"vmid"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+}
+
+type cloneParams struct {
+	VMID            int    `json:"vmid"`
+	Name            string `json:"name"`
+	TargetStorageID int64  `json:"target_storage_id,omitempty"`
+}
+
+// diskPaths memetakan diskID -> path berkas absolutnya.
+func (m *Manager) diskPaths(ctx context.Context, detail db.VMDetail) (map[int64]string, map[int64]db.Storage, error) {
+	paths := map[int64]string{}
+	storages := map[int64]db.Storage{}
+	for _, d := range detail.Disks {
+		st, ok := storages[d.StorageID]
+		if !ok {
+			var err error
+			st, err = m.Store.GetStorage(ctx, d.StorageID)
+			if err != nil {
+				return nil, nil, fmt.Errorf("storage disk %d tidak ditemukan: %w", d.ID, err)
+			}
+			storages[d.StorageID] = st
+		}
+		paths[d.ID] = vmplan.DiskPath(st.Path, detail.VM.VMID, d.Filename)
+	}
+	return paths, storages, nil
+}
+
+// requireStopped menolak operasi offline bila VM tercatat hidup atau QMP menjawab.
+func (m *Manager) requireStopped(ctx context.Context, detail db.VMDetail, actionLabel string) error {
+	if detail.VM.Status != "stopped" {
+		return fmt.Errorf("%s hanya untuk VM stopped (status saat ini: %s)", actionLabel, detail.VM.Status)
+	}
+	if _, err := m.queryStatusIfAlive(ctx, detail.VM.VMID); err == nil {
+		return fmt.Errorf("%s hanya untuk VM stopped (QMP masih menjawab — VM hidup)", actionLabel)
+	}
+	return nil
+}
+
+func (m *Manager) handleSnapshotCreate(tc *task.Context) error {
+	ctx := tc.Ctx()
+	var p snapshotParams
+	if err := json.Unmarshal([]byte(tc.Task().ParamsJSON), &p); err != nil || p.VMID <= 0 || p.Name == "" {
+		return fmt.Errorf("params snapshot tidak valid")
+	}
+	detail, err := m.Store.GetVM(ctx, p.VMID)
+	if err != nil {
+		return fmt.Errorf("VM %d tidak ditemukan: %w", p.VMID, err)
+	}
+	if err := m.requireStopped(ctx, detail, "snapshot"); err != nil {
+		return err
+	}
+	for _, d := range detail.Disks {
+		if d.Format != "qcow2" {
+			return fmt.Errorf("snapshot M6a hanya mendukung disk qcow2; disk %s berformat %s", d.Filename, d.Format)
+		}
+	}
+	paths, _, err := m.diskPaths(ctx, detail)
+	if err != nil {
+		return err
+	}
+	if _, err := m.Store.CreateSnapshot(ctx, p.VMID, p.Name, p.Description); err != nil {
+		return fmt.Errorf("daftar snapshot: %w", err)
+	}
+	tc.Log("snapshot %q pada VM %d (%d disk qcow2)", p.Name, p.VMID, len(detail.Disks))
+	made := []db.VMDisk{}
+	for i, d := range detail.Disks {
+		if err := vmimg.SnapshotCreate(paths[d.ID], p.Name); err != nil {
+			for _, done := range made {
+				_ = vmimg.SnapshotDelete(paths[done.ID], p.Name)
+			}
+			_ = m.Store.DeleteSnapshotRow(ctx, p.VMID, p.Name)
+			return fmt.Errorf("snapshot disk %s gagal: %w", d.Filename, err)
+		}
+		made = append(made, d)
+		tc.Progress(10 + (i+1)*80/len(detail.Disks))
+		tc.Log("snapshot internal dibuat pada %s", d.Filename)
+	}
+	tc.Progress(100)
+	return nil
+}
+
+func (m *Manager) handleSnapshotRollback(tc *task.Context) error {
+	ctx := tc.Ctx()
+	var p snapshotParams
+	if err := json.Unmarshal([]byte(tc.Task().ParamsJSON), &p); err != nil || p.VMID <= 0 || p.Name == "" {
+		return fmt.Errorf("params rollback tidak valid")
+	}
+	detail, err := m.Store.GetVM(ctx, p.VMID)
+	if err != nil {
+		return fmt.Errorf("VM %d tidak ditemukan: %w", p.VMID, err)
+	}
+	if _, err := m.Store.GetSnapshot(ctx, p.VMID, p.Name); err != nil {
+		return fmt.Errorf("snapshot %q tidak ada: %w", p.Name, err)
+	}
+	if err := m.requireStopped(ctx, detail, "rollback snapshot"); err != nil {
+		return err
+	}
+	paths, _, err := m.diskPaths(ctx, detail)
+	if err != nil {
+		return err
+	}
+	for i, d := range detail.Disks {
+		if err := vmimg.SnapshotApply(paths[d.ID], p.Name); err != nil {
+			return fmt.Errorf("rollback disk %s gagal: %w", d.Filename, err)
+		}
+		tc.Log("disk %s dikembalikan ke snapshot %q", d.Filename, p.Name)
+		tc.Progress(10 + (i+1)*80/max(len(detail.Disks), 1))
+	}
+	tc.Progress(100)
+	return nil
+}
+
+func (m *Manager) handleSnapshotDelete(tc *task.Context) error {
+	ctx := tc.Ctx()
+	var p snapshotParams
+	if err := json.Unmarshal([]byte(tc.Task().ParamsJSON), &p); err != nil || p.VMID <= 0 || p.Name == "" {
+		return fmt.Errorf("params hapus snapshot tidak valid")
+	}
+	detail, err := m.Store.GetVM(ctx, p.VMID)
+	if err != nil {
+		return fmt.Errorf("VM %d tidak ditemukan: %w", p.VMID, err)
+	}
+	if _, err := m.Store.GetSnapshot(ctx, p.VMID, p.Name); err != nil {
+		return fmt.Errorf("snapshot %q tidak ada: %w", p.Name, err)
+	}
+	if err := m.requireStopped(ctx, detail, "hapus snapshot"); err != nil {
+		return err
+	}
+	paths, _, err := m.diskPaths(ctx, detail)
+	if err != nil {
+		return err
+	}
+	for i, d := range detail.Disks {
+		if err := vmimg.SnapshotDelete(paths[d.ID], p.Name); err != nil {
+			return fmt.Errorf("hapus snapshot pada disk %s gagal: %w", d.Filename, err)
+		}
+		tc.Log("snapshot %q dihapus dari %s", p.Name, d.Filename)
+		tc.Progress(10 + (i+1)*80/max(len(detail.Disks), 1))
+	}
+	if err := m.Store.DeleteSnapshotRow(ctx, p.VMID, p.Name); err != nil {
+		return err
+	}
+	tc.Progress(100)
+	return nil
+}
+
+func (m *Manager) handleClone(tc *task.Context) error {
+	ctx := tc.Ctx()
+	var p cloneParams
+	if err := json.Unmarshal([]byte(tc.Task().ParamsJSON), &p); err != nil || p.VMID <= 0 || p.Name == "" {
+		return fmt.Errorf("params clone tidak valid")
+	}
+	src, err := m.Store.GetVM(ctx, p.VMID)
+	if err != nil {
+		return fmt.Errorf("VM sumber %d tidak ditemukan: %w", p.VMID, err)
+	}
+	if err := m.requireStopped(ctx, src, "clone"); err != nil {
+		return err
+	}
+	if p.TargetStorageID > 0 {
+		if _, err := m.Store.GetStorage(ctx, p.TargetStorageID); err != nil {
+			return fmt.Errorf("storage target tidak ditemukan: %w", err)
+		}
+	}
+	cloned, err := m.Store.CloneVM(ctx, p.VMID, p.Name, p.TargetStorageID)
+	if err != nil {
+		return fmt.Errorf("buat definisi clone: %w", err)
+	}
+	tc.Log("clone VM %d -> VMID %d (%s), menyalin %d disk", p.VMID, cloned.VM.VMID, p.Name, len(cloned.Disks))
+	srcPaths, _, err := m.diskPaths(ctx, src)
+	if err != nil {
+		_ = deleteVMQuiet(m.Store, cloned.VM.VMID)
+		return err
+	}
+	dstPaths, _, err := m.diskPaths(ctx, cloned)
+	if err != nil {
+		_ = deleteVMQuiet(m.Store, cloned.VM.VMID)
+		return err
+	}
+	made := []string{}
+	for i, dst := range cloned.Disks {
+		srcDisk := src.Disks[i] // urutan detail sama-sama ORDER BY bus, position
+		if err := vmimg.Convert(srcPaths[srcDisk.ID], dstPaths[dst.ID], srcDisk.Format, dst.Format); err != nil {
+			for _, madePath := range made {
+				_ = vmimg.Delete(madePath)
+			}
+			_ = deleteVMQuiet(m.Store, cloned.VM.VMID)
+			return fmt.Errorf("salin disk %s gagal (clone dibatalkan): %w", dst.Filename, err)
+		}
+		made = append(made, dstPaths[dst.ID])
+		tc.Log("disk %s tersalin -> %s", srcDisk.Filename, dst.Filename)
+		tc.Progress(10 + (i+1)*85/max(len(cloned.Disks), 1))
+	}
+	tc.Log("clone selesai: VMID %d", cloned.VM.VMID)
+	tc.Progress(100)
+	return nil
+}
+
+func deleteVMQuiet(store *db.Store, vmid int) error {
+	_, err := store.DeleteVM(context.Background(), vmid)
+	return err
 }
 
 // waitGone menunggu QMP tidak lagi menjawab (proses selesai). true bila hilang.

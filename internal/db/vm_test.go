@@ -76,3 +76,59 @@ func TestCreateVMAllocatesVMIDAndDetail(t *testing.T) {
 		t.Fatalf("sisa VM: %+v err=%v", remaining, err)
 	}
 }
+
+func TestSnapshotCloneTemplate(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "snap.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	ctx := context.Background()
+
+	st, err := store.CreateStorage(ctx, "local", "dir", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	src, err := store.CreateVM(ctx, NewVM{
+		Name: "sumber", Cores: 2, MemoryMB: 1024,
+		Disks: []NewDisk{{StorageID: st.ID, Bus: "virtio", SizeGB: 4, Format: "qcow2"}},
+		NICs:  []NewNIC{{Bridge: "vmbr0"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Snapshot: buat, list, duplikat ditolak UNIQUE, hapus.
+	if _, err := store.CreateSnapshot(ctx, src.VM.VMID, "base", "awal"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CreateSnapshot(ctx, src.VM.VMID, "base", "duplikat"); err == nil {
+		t.Fatal("snapshot duplikat harus gagal")
+	}
+	snaps, err := store.ListSnapshots(ctx, src.VM.VMID)
+	if err != nil || len(snaps) != 1 || snaps[0].Name != "base" {
+		t.Fatalf("list snapshot: %+v err=%v", snaps, err)
+	}
+	if err := store.DeleteSnapshotRow(ctx, src.VM.VMID, "base"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Clone: VMID baru, disk & NIC tersalin, template flag awal false.
+	clone, err := store.CloneVM(ctx, src.VM.VMID, "klon", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if clone.VM.VMID != src.VM.VMID+1 || len(clone.Disks) != 1 || len(clone.NICs) != 1 || clone.VM.Template {
+		t.Fatalf("clone tidak sesuai: %+v disks=%+v nics=%+v", clone.VM, clone.Disks, clone.NICs)
+	}
+
+	// Template: set true lalu false.
+	tmpl, err := store.SetVMTemplate(ctx, clone.VM.VMID, true)
+	if err != nil || !tmpl.VM.Template {
+		t.Fatalf("set template: %+v err=%v", tmpl.VM, err)
+	}
+	back, err := store.SetVMTemplate(ctx, clone.VM.VMID, false)
+	if err != nil || back.VM.Template {
+		t.Fatalf("convert balik: %+v err=%v", back.VM, err)
+	}
+}

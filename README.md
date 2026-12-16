@@ -10,7 +10,7 @@ Dokumen utama:
 
 ## Status
 
-Fase 0/M0–M5 selesai: skeleton dua binary, SQLite+migrasi, agent info node read-only
+Fase 0/M0–M6a selesai: skeleton dua binary, SQLite+migrasi, agent info node read-only
 (CPU/RAM/disk/uptime, cek `/dev/kvm`, deteksi OS, versi paket scope CVE), API yang
 mengambil info itu dari agent, **login admin (Argon2id + cookie sesi)**, **frontend Vue 3
 ter-embed** (dashboard, Tasks, Storage, Virtual Machines, Console noVNC), **mesin task**
@@ -21,6 +21,8 @@ CRUD VM + **generator argumen QEMU**, dan **runtime hypervisor**: agent meluncur
 bridge+helper tersedia bila tidak fallback user-mode dengan peringatan), lifecycle
 start/stop/shutdown/reset/suspend/resume sebagai task, dan console VNC lewat proxy
 WebSocket. Teruji live: boot Ubuntu 26.04 minimal cloud image (UEFI) di KVM.
+Ditambah **snapshot internal qcow2 (VM stopped), clone penuh, dan template VM** —
+semuanya sebagai task dengan log (M6a).
 
 ## Menjalankan di mesin dev
 

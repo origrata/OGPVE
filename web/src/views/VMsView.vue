@@ -22,7 +22,7 @@ import {
   type DataTableColumns,
 } from 'naive-ui'
 import AppLayout from '../layouts/AppLayout.vue'
-import { api, type Storage, type VM, type VMDetail } from '../api/client'
+import { api, type Storage, type VM, type VMDetail, type VMSnapshot } from '../api/client'
 
 const dialog = useDialog()
 const message = useMessage()
@@ -35,6 +35,10 @@ const qemuCommand = ref('')
 const qemuNote = ref('')
 const loading = ref(false)
 const error = ref('')
+const snapshots = ref<VMSnapshot[]>([])
+const snapForm = reactive({ name: '', description: '' })
+const showClone = ref(false)
+const cloneForm = reactive({ name: '', target_storage_id: null as number | null })
 
 const form = reactive({
   name: '',
@@ -60,6 +64,15 @@ const storageOptions = () => storages.value.map((s) => ({ label: `${s.name} (${s
 const columns: DataTableColumns<VM> = [
   { title: 'VMID', key: 'vmid', width: 80 },
   { title: 'Nama', key: 'name' },
+  {
+    title: 'Template',
+    key: 'template',
+    width: 110,
+    render: (row) =>
+      row.template
+        ? h(NTag, { size: 'small', type: 'warning' }, { default: () => 'template' })
+        : h(NTag, { size: 'small', type: 'default' }, { default: () => 'vm' }),
+  },
   { title: 'Status', key: 'status', width: 110, render: (row) => h(NTag, { size: 'small' }, { default: () => row.status }) },
   { title: 'CPU', key: 'cores', width: 70 },
   { title: 'RAM (MB)', key: 'memory_mb', width: 110 },
@@ -85,15 +98,113 @@ async function loadAll() {
 
 async function selectVM(row: VM) {
   error.value = ''
+  showClone.value = false
   try {
     selected.value = await api.getVM(row.vmid)
     const preview = await api.qemuArgs(row.vmid)
     qemuCommand.value = preview.command
     qemuNote.value = preview.note
+    const { snapshots: snaps } = await api.listSnapshots(row.vmid)
+    snapshots.value = snaps
   } catch (e) {
     error.value = e instanceof Error ? e.message : 'Gagal memuat detail VM'
   }
 }
+
+async function refreshSnapshots() {
+  if (!selected.value) return
+  const { snapshots: snaps } = await api.listSnapshots(selected.value.vm.vmid)
+  snapshots.value = snaps
+}
+
+function taskQueuedMessage(taskType: string) {
+  message.success(`${taskType} diantrekan — pantau progres di halaman Tasks`)
+  window.setTimeout(() => {
+    if (selected.value) void selectVM(selected.value.vm)
+  }, 2000)
+}
+
+async function createSnapshot() {
+  if (!selected.value) return
+  error.value = ''
+  try {
+    await api.createSnapshot(selected.value.vm.vmid, snapForm.name.trim(), snapForm.description.trim())
+    snapForm.name = ''
+    snapForm.description = ''
+    taskQueuedMessage('Snapshot')
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : 'Gagal membuat snapshot'
+  }
+}
+
+function confirmSnapshotAction(kind: 'rollback' | 'delete', snap: VMSnapshot) {
+  if (!selected.value) return
+  const vmid = selected.value.vm.vmid
+  dialog.warning({
+    title: kind === 'rollback' ? 'Rollback snapshot' : 'Hapus snapshot',
+    content:
+      kind === 'rollback'
+        ? `Kembalikan semua disk ke keadaan snapshot "${snap.name}"? Perubahan sesudah snapshot akan hilang.`
+        : `Hapus snapshot "${snap.name}" dari semua disk?`,
+    positiveText: kind === 'rollback' ? 'Rollback' : 'Hapus',
+    negativeText: 'Batal',
+    onPositiveClick: async () => {
+      try {
+        if (kind === 'rollback') await api.rollbackSnapshot(vmid, snap.name)
+        else await api.deleteSnapshot(vmid, snap.name)
+        taskQueuedMessage(kind === 'rollback' ? 'Rollback snapshot' : 'Hapus snapshot')
+      } catch (e) {
+        error.value = e instanceof Error ? e.message : 'Gagal menjalankan aksi snapshot'
+      }
+    },
+  })
+}
+
+async function submitClone() {
+  if (!selected.value) return
+  error.value = ''
+  try {
+    await api.cloneVM(selected.value.vm.vmid, cloneForm.name.trim(), cloneForm.target_storage_id)
+    showClone.value = false
+    cloneForm.name = ''
+    message.success('Clone diantrekan — VM baru muncul di daftar setelah selesai (halaman Tasks)')
+    await loadAll()
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : 'Gagal membuat clone'
+  }
+}
+
+async function toggleTemplate() {
+  if (!selected.value) return
+  const vmid = selected.value.vm.vmid
+  const toTemplate = !selected.value.vm.template
+  try {
+    const updated = toTemplate ? await api.makeTemplate(vmid) : await api.convertToVM(vmid)
+    selected.value = updated
+    message.success(toTemplate ? 'VM dijadikan template' : 'Template diubah kembali menjadi VM')
+    await loadAll()
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : 'Gagal mengubah template'
+  }
+}
+
+const snapshotColumns: DataTableColumns<VMSnapshot> = [
+  { title: 'Nama', key: 'name', width: 180 },
+  { title: 'Deskripsi', key: 'description', ellipsis: { tooltip: true } },
+  { title: 'Dibuat', key: 'created_at', width: 180 },
+  {
+    title: 'Aksi',
+    key: 'actions',
+    width: 180,
+    render: (row) =>
+      h(NSpace, null, {
+        default: () => [
+          h(NButton, { size: 'tiny', onClick: () => confirmSnapshotAction('rollback', row) }, { default: () => 'Rollback' }),
+          h(NButton, { size: 'tiny', type: 'error', onClick: () => confirmSnapshotAction('delete', row) }, { default: () => 'Hapus' }),
+        ],
+      }),
+  },
+]
 
 async function createVM() {
   if (form.storage_id == null) {
@@ -236,9 +347,26 @@ onMounted(() => void loadAll())
           <n-button size="small" type="warning" :disabled="selected.vm.status === 'stopped'" @click="confirmAction('stop', 'Stop paksa')">
             Stop
           </n-button>
+          <n-button size="small" :disabled="selected.vm.status !== 'stopped'" @click="showClone = !showClone">
+            Clone
+          </n-button>
+          <n-button
+            size="small"
+            :disabled="selected.vm.status !== 'stopped'"
+            @click="toggleTemplate"
+          >
+            {{ selected.vm.template ? 'Ubah jadi VM' : 'Jadikan Template' }}
+          </n-button>
           <n-button size="small" type="error" @click="confirmDeleteVM">Hapus VM</n-button>
         </n-space>
       </template>
+      <n-form v-if="showClone" inline style="margin-bottom: 16px" @submit.prevent="submitClone">
+        <n-form-item label="Nama clone"><n-input v-model:value="cloneForm.name" placeholder="vm-klon-1" /></n-form-item>
+        <n-form-item label="Storage tujuan">
+          <n-select v-model:value="cloneForm.target_storage_id" :options="storageOptions()" clearable placeholder="storage asal" style="width: 240px" />
+        </n-form-item>
+        <n-button type="primary" attr-type="submit" :disabled="!cloneForm.name.trim()">Buat Clone</n-button>
+      </n-form>
       <n-descriptions :column="3" size="small" style="margin-bottom: 16px">
         <n-descriptions-item label="Status">{{ selected.vm.status }}</n-descriptions-item>
         <n-descriptions-item label="CPU / RAM">{{ selected.vm.cores }} core · {{ selected.vm.memory_mb }} MB</n-descriptions-item>
@@ -246,10 +374,33 @@ onMounted(() => void loadAll())
         <n-descriptions-item label="Boot">{{ selected.vm.boot_order }}</n-descriptions-item>
         <n-descriptions-item label="Disk">{{ selected.disks.map((d) => `${d.bus}${d.position} ${d.size_gb}G ${d.format}`).join(', ') || '-' }}</n-descriptions-item>
         <n-descriptions-item label="NIC">{{ selected.nics.map((n) => `${n.bridge}`).join(', ') || '-' }}</n-descriptions-item>
+        <n-descriptions-item label="Jenis">{{ selected.vm.template ? 'Template (tidak bisa di-start; clone untuk menjalankannya)' : 'VM biasa' }}</n-descriptions-item>
       </n-descriptions>
       <n-text strong style="display: block; margin-bottom: 6px">Pratinjau perintah QEMU (M4)</n-text>
       <pre class="qemu-cmd">{{ qemuCommand }}</pre>
       <n-text depth="3" style="font-size: 12px">{{ qemuNote }}</n-text>
+    </n-card>
+
+    <n-card v-if="selected" title="Snapshot (qcow2, VM stopped)" style="margin-top: 16px">
+      <template #header-extra>
+        <n-button size="small" @click="refreshSnapshots">Muat ulang</n-button>
+      </template>
+      <n-form inline style="margin-bottom: 12px" @submit.prevent="createSnapshot">
+        <n-form-item label="Nama"><n-input v-model:value="snapForm.name" placeholder="base" /></n-form-item>
+        <n-form-item label="Deskripsi"><n-input v-model:value="snapForm.description" placeholder="(opsional)" style="width: 200px" /></n-form-item>
+        <n-button
+          type="primary"
+          attr-type="submit"
+          :disabled="!snapForm.name.trim() || selected.vm.status !== 'stopped'"
+        >
+          Buat Snapshot
+        </n-button>
+      </n-form>
+      <n-data-table :columns="snapshotColumns" :data="snapshots" :row-key="(row: VMSnapshot) => row.id" size="small" />
+      <n-empty v-if="snapshots.length === 0" description="Belum ada snapshot pada VM ini" style="padding: 20px 0" />
+      <n-text depth="3" style="display: block; margin-top: 10px; font-size: 12px">
+        Snapshot M6a hanya untuk VM stopped berdisk qcow2. Semua aksi berjalan sebagai task (halaman Tasks).
+      </n-text>
     </n-card>
   </AppLayout>
 </template>

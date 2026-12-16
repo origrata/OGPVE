@@ -80,6 +80,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/vms/{vmid}/qemu-args", s.requireAuth(s.handleQemuArgs))
 	mux.HandleFunc("POST /api/v1/vms/{vmid}/actions/{action}", s.requireAuth(s.handleVMAction))
 	mux.HandleFunc("GET /api/v1/vms/{vmid}/console", s.requireAuth(s.handleConsoleProxy))
+	mux.HandleFunc("POST /api/v1/vms/{vmid}/snapshots", s.requireAuth(s.handleCreateSnapshot))
+	mux.HandleFunc("GET /api/v1/vms/{vmid}/snapshots", s.requireAuth(s.handleListSnapshots))
+	mux.HandleFunc("POST /api/v1/vms/{vmid}/snapshots/{snapName}/rollback", s.requireAuth(s.handleRollbackSnapshot))
+	mux.HandleFunc("DELETE /api/v1/vms/{vmid}/snapshots/{snapName}", s.requireAuth(s.handleDeleteSnapshot))
+	mux.HandleFunc("POST /api/v1/vms/{vmid}/clone", s.requireAuth(s.handleCloneVM))
+	mux.HandleFunc("POST /api/v1/vms/{vmid}/actions/make-template", s.requireAuth(s.handleMakeTemplate))
+	mux.HandleFunc("POST /api/v1/vms/{vmid}/actions/convert-to-vm", s.requireAuth(s.handleConvertToVM))
 	return s.withLogging(mux)
 }
 
