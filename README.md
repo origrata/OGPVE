@@ -25,6 +25,7 @@ Ditambah **snapshot internal qcow2 (VM stopped), clone penuh, template VM, dan
 backup/restore arsip penuh** — semuanya sebagai task dengan log (M6a–M6b), serta
 **installer node Ubuntu 26.04 + unit systemd** di `deploy/` (M6c, lihat `deploy/README.md`)
 dan **metrics VM** (collector QMP//proc 10 dtk + grafik ECharts, M7).
+Fase 2 dimulai dengan **LXC container** (ADR-0001: driver CLI `lxc` deb — create di storage pool, lifecycle sebagai task, console terminal; start terverifikasi terblokir kebijakan kernel host dev, lihat ADR).
 
 ## Menjalankan di mesin dev
 

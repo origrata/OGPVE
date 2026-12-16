@@ -1,0 +1,135 @@
+package db
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+)
+
+// Container adalah definisi satu LXC container (driver: internal/lxcdrv).
+type Container struct {
+	ID           int64  `json:"id"`
+	CTID         int    `json:"ctid"`
+	Name         string `json:"name"`
+	NodeID       string `json:"node_id"`
+	Status       string `json:"status"`
+	Distro       string `json:"distro"`
+	Release      string `json:"release"`
+	Arch         string `json:"arch"`
+	StorageID    *int64 `json:"storage_id,omitempty"`
+	Cores        int    `json:"cores"`
+	MemoryMB     int    `json:"memory_mb"`
+	Bridge       string `json:"bridge"`
+	Unprivileged bool   `json:"unprivileged"`
+	UserID       *int64 `json:"user_id,omitempty"`
+	CreatedAt    string `json:"created_at"`
+	UpdatedAt    string `json:"updated_at"`
+}
+
+// NewContainer adalah input pembuatan container (CTID dialokasikan DB mulai 200).
+type NewContainer struct {
+	Name         string `json:"name"`
+	Distro       string `json:"distro,omitempty"`
+	Release      string `json:"release,omitempty"`
+	Arch         string `json:"arch,omitempty"`
+	StorageID    *int64 `json:"storage_id,omitempty"`
+	Cores        int    `json:"cores,omitempty"`
+	MemoryMB     int    `json:"memory_mb,omitempty"`
+	Bridge       string `json:"bridge,omitempty"`
+	Unprivileged *bool  `json:"unprivileged,omitempty"`
+	UserID       *int64 `json:"-"`
+}
+
+const containerColumns = `id, ctid, name, node_id, status, distro, release, arch, storage_id, cores, memory_mb, bridge, unprivileged, user_id, created_at, updated_at`
+
+func scanContainer(row interface{ Scan(dest ...any) error }) (Container, error) {
+	var c Container
+	var unpriv int
+	err := row.Scan(&c.ID, &c.CTID, &c.Name, &c.NodeID, &c.Status, &c.Distro, &c.Release, &c.Arch,
+		&c.StorageID, &c.Cores, &c.MemoryMB, &c.Bridge, &unpriv, &c.UserID, &c.CreatedAt, &c.UpdatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Container{}, ErrNotFound
+	}
+	c.Unprivileged = unpriv != 0
+	return c, err
+}
+
+// CreateContainer membuat baris container dengan CTID baru (mulai 200).
+func (s *Store) CreateContainer(ctx context.Context, in NewContainer) (Container, error) {
+	distro := in.Distro
+	if distro == "" {
+		distro = "ubuntu"
+	}
+	arch := in.Arch
+	if arch == "" {
+		arch = "amd64"
+	}
+	cores := in.Cores
+	if cores <= 0 {
+		cores = 1
+	}
+	unpriv := 1
+	if in.Unprivileged != nil && !*in.Unprivileged {
+		unpriv = 0
+	}
+	res, err := s.DB.ExecContext(ctx, `
+		INSERT INTO containers(ctid, name, distro, release, arch, storage_id, cores, memory_mb, bridge, unprivileged, user_id)
+		VALUES ((SELECT COALESCE(MAX(ctid), 199) + 1 FROM containers), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		in.Name, distro, in.Release, arch, in.StorageID, cores, in.MemoryMB, in.Bridge, unpriv, in.UserID)
+	if err != nil {
+		return Container{}, err
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return Container{}, err
+	}
+	return scanContainer(s.DB.QueryRowContext(ctx, `SELECT `+containerColumns+` FROM containers WHERE id = ?`, id))
+}
+
+// ListContainers memuat semua container urut CTID.
+func (s *Store) ListContainers(ctx context.Context) ([]Container, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT `+containerColumns+` FROM containers ORDER BY ctid`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Container{}
+	for rows.Next() {
+		c, err := scanContainer(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// GetContainer mengambil satu container berdasarkan CTID publik.
+func (s *Store) GetContainer(ctx context.Context, ctid int) (Container, error) {
+	return scanContainer(s.DB.QueryRowContext(ctx, `SELECT `+containerColumns+` FROM containers WHERE ctid = ?`, ctid))
+}
+
+// SetContainerStatus memperbarui status container.
+func (s *Store) SetContainerStatus(ctx context.Context, ctid int, status string) error {
+	res, err := s.DB.ExecContext(ctx,
+		`UPDATE containers SET status = ?, updated_at = datetime('now') WHERE ctid = ?`, status, ctid)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// DeleteContainer menghapus baris container (pemanggil membersihkan rootfs/LXC-nya).
+func (s *Store) DeleteContainer(ctx context.Context, ctid int) (Container, error) {
+	c, err := s.GetContainer(ctx, ctid)
+	if err != nil {
+		return Container{}, err
+	}
+	if _, err := s.DB.ExecContext(ctx, `DELETE FROM containers WHERE ctid = ?`, ctid); err != nil {
+		return Container{}, err
+	}
+	return c, nil
+}

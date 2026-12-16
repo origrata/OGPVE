@@ -92,6 +92,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/vms/{vmid}/backups/{backupId}/restore", s.requireAuth(s.handleRestoreBackup))
 	mux.HandleFunc("DELETE /api/v1/backups/{backupId}", s.requireAuth(s.handleDeleteBackup))
 	mux.HandleFunc("GET /api/v1/vms/{vmid}/metrics", s.requireAuth(s.handleVMMetrics))
+	mux.HandleFunc("POST /api/v1/containers", s.requireAuth(s.handleCreateContainer))
+	mux.HandleFunc("GET /api/v1/containers", s.requireAuth(s.handleListContainers))
+	mux.HandleFunc("GET /api/v1/containers/{ctid}", s.requireAuth(s.handleGetContainer))
+	mux.HandleFunc("DELETE /api/v1/containers/{ctid}", s.requireAuth(s.handleDestroyContainer))
+	mux.HandleFunc("POST /api/v1/containers/{ctid}/actions/{action}", s.requireAuth(s.handleContainerAction))
+	mux.HandleFunc("GET /api/v1/containers/{ctid}/console", s.requireAuth(s.handleContainerConsole))
 	return s.withLogging(mux)
 }
 

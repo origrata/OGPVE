@@ -26,6 +26,11 @@ func (s *Server) handleConsoleProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.proxyWS(w, r, "/v1/vms/"+strconv.Itoa(vmid)+"/console", vmid)
+}
+
+// proxyWS meneruskan WebSocket browser ke endpoint console agent (VM/container).
+func (s *Server) proxyWS(w http.ResponseWriter, r *http.Request, agentPath string, vmid int) {
 	clientConn, err := websocket.Accept(w, r, &websocket.AcceptOptions{})
 	if err != nil {
 		s.logger.Warn("console ws accept gagal", "vmid", vmid, "error", err)
@@ -38,7 +43,7 @@ func (s *Server) handleConsoleProxy(w http.ResponseWriter, r *http.Request) {
 
 	agentWS := strings.Replace(s.agentURL, "http://", "ws://", 1)
 	agentWS = strings.Replace(agentWS, "https://", "wss://", 1)
-	agentConn, _, err := websocket.Dial(ctx, agentWS+"/v1/vms/"+strconv.Itoa(vmid)+"/console", nil)
+	agentConn, _, err := websocket.Dial(ctx, agentWS+agentPath, nil)
 	if err != nil {
 		s.logger.Warn("console dial ke agent gagal", "vmid", vmid, "error", err)
 		return

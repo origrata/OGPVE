@@ -1,9 +1,9 @@
 # Laporan CVE Ubuntu 26.04 LTS (resolute) — scope OGPVE
 
-- Digenerate: 2026-12-16T04:42:41.493858+00:00
+- Digenerate: 2026-12-16T05:53:32.203450+00:00
 - Feed OVAL CVE: 2026-12-15T00:37:22 | OVAL USN: 2026-12-15T00:33:05
 - Semua resolute: 107579 CVE records (22491 unik, 2567 source pkg), 802 USN unik
-- Scope OGPVE: 7770 CVE records (7598 unik), fixed=7374, unfixed/unknown=396, USN unik=73
+- Scope OGPVE: 7773 CVE records (7601 unik), fixed=7375, unfixed/unknown=398, USN unik=74
 
 | Source pkg | CVE fixed | CVE unfixed | USN records | USN terbaru |
 |---|---:|---:|---:|---|
@@ -30,6 +30,8 @@
 | linux | 7098 | 0 | 12 | USN-9766-1, USN-9166-1, USN-9018-1 |
 | linux-firmware | 0 | 44 | 0 |  |
 | lvm2 | 0 | 2 | 0 |  |
+| lxc | 1 | 1 | 1 | USN-8826-1 |
+| lxc-templates | 0 | 1 | 0 |  |
 | netplan.io | 0 | 0 | 0 |  |
 | nfs-utils | 0 | 2 | 0 |  |
 | open-iscsi | 7 | 4 | 1 | USN-9647-1 |
@@ -191,6 +193,8 @@
 - **CVE-2023-35061** (medium) — `linux-firmware` — USN terkait: -
 - **CVE-2026-19617** (medium) — `lvm2` — USN terkait: -
 - **CVE-2026-19617** (medium) — `lvm2` — USN terkait: -
+- **CVE-2026-100395** (medium) — `lxc` — USN terkait: -
+- **CVE-2017-18641** (medium) — `lxc-templates` — USN terkait: -
 - **CVE-2026-89096** (medium) — `nfs-utils` — USN terkait: -
 - **CVE-2026-89098** (medium) — `nfs-utils` — USN terkait: -
 - **CVE-2026-55995** (medium) — `open-iscsi` — USN terkait: USN-8807-1

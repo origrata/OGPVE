@@ -5,6 +5,8 @@ import TasksView from '../views/TasksView.vue'
 import StoragesView from '../views/StoragesView.vue'
 import VMsView from '../views/VMsView.vue'
 import ConsoleView from '../views/ConsoleView.vue'
+import ContainersView from '../views/ContainersView.vue'
+import ContainerConsoleView from '../views/ContainerConsoleView.vue'
 import { useAuthStore } from '../stores/auth'
 
 const router = createRouter({
@@ -16,6 +18,8 @@ const router = createRouter({
     { path: '/storages', name: 'storages', component: StoragesView },
     { path: '/vms', name: 'vms', component: VMsView },
     { path: '/vms/:vmid/console', name: 'vm-console', component: ConsoleView },
+    { path: '/containers', name: 'containers', component: ContainersView },
+    { path: '/containers/:ctid/console', name: 'ct-console', component: ContainerConsoleView },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
 })

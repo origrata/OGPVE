@@ -9,12 +9,14 @@ const router = useRouter()
 const route = useRoute()
 const activeKey = computed(() => {
   if (route.path.startsWith('/tasks')) return '/tasks'
+  if (route.path.startsWith('/containers')) return '/containers'
   if (route.path.startsWith('/vms')) return '/vms'
   if (route.path.startsWith('/storages')) return '/storages'
   return '/'
 })
 const pageTitle = computed(() => {
   if (route.path.startsWith('/tasks')) return 'Tasks'
+  if (route.path.startsWith('/containers')) return 'Containers'
   if (route.path.startsWith('/vms')) return 'Virtual Machines'
   if (route.path.startsWith('/storages')) return 'Storage'
   return 'Dashboard'
@@ -26,7 +28,7 @@ const menuOptions: MenuOption[] = [
   { label: 'Virtual Machines', key: '/vms' },
   { label: 'Storage', key: '/storages' },
   { label: 'Tasks', key: '/tasks' },
-  { label: 'Container — segera', key: 'cts', disabled: true },
+  { label: 'Containers', key: '/containers' },
   { label: 'Network — segera', key: 'network', disabled: true },
   { label: 'Security / CVE — segera', key: 'security', disabled: true },
 ]

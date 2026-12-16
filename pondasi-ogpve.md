@@ -157,7 +157,7 @@ Semua nama paket memakai paket `apt` Ubuntu; jangan mengandalkan paket snap untu
 ```bash
 sudo apt update
 sudo apt install -y \
-  qemu-kvm qemu-utils qemu-bridge-helper ovmf seabios genisoimage cloud-image-utils cpu-checker \
+  qemu-kvm qemu-utils qemu-bridge-helper ovmf seabios genisoimage cloud-image-utils cpu-checker lxc lxc-templates \
   bridge-utils iproute2 iptables nftables socat \
   lvm2 thin-provisioning-tools nfs-common open-iscsi
 # fase berikutnya (sesuai storage/container yang diaktifkan):
@@ -558,7 +558,7 @@ systemctl status ogpve-agent ogpve-api
 login console → restart dari panel → backup → restore ke VM baru, semua tercatat sebagai task.
 
 ### Fase 2 — Kematangan single-node
-LXC, template & clone, UEFI/OVMF, ZFS, guest-agent (IP di UI), penjadwalan backup,
+LXC (M8: spike+ADR-0001, driver CLI `lxc` deb, create/destroy/live-start sebagai task + console PTY — start terverifikasi gagal-di-host-dev karena kebijakan AppArmor kernel, teruji create/destroy; boot aktual menunggu node Ubuntu 26.04), template & clone (VM sudah M6a), UEFI/OVMF (sudah M5), ZFS, guest-agent (IP di UI), penjadwalan backup,
 firewall dasar, MFA, notifikasi.
 
 ### Fase 3 — Cluster

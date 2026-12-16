@@ -154,6 +154,41 @@ export const api = {
     request<{ vmid: number; latest: MetricPoint | null; points: MetricPoint[] }>(
       `/api/v1/vms/${vmid}/metrics?limit=${limit}`,
     ),
+  listContainers: () => request<{ containers: Container[] }>('/api/v1/containers'),
+  getContainer: (ctid: number) => request<Container>(`/api/v1/containers/${ctid}`),
+  createContainer: (input: {
+    name: string
+    distro: string
+    release?: string
+    cores: number
+    memory_mb: number
+    storage_id?: number | null
+    bridge?: string
+    unprivileged: boolean
+  }) => request<Task>('/api/v1/containers', { method: 'POST', body: JSON.stringify(input) }),
+  containerAction: (
+    ctid: number,
+    action: 'start' | 'stop' | 'shutdown' | 'freeze' | 'unfreeze',
+  ) => request<Task>(`/api/v1/containers/${ctid}/actions/${action}`, { method: 'POST' }),
+  destroyContainer: (ctid: number) =>
+    request<Task>(`/api/v1/containers/${ctid}`, { method: 'DELETE' }),
+}
+
+export interface Container {
+  id: number
+  ctid: number
+  name: string
+  node_id: string
+  status: 'stopped' | 'running' | 'frozen' | 'creating'
+  distro: string
+  release: string
+  arch: string
+  storage_id?: number | null
+  cores: number
+  memory_mb: number
+  bridge: string
+  unprivileged: boolean
+  created_at: string
 }
 
 export interface MetricPoint {

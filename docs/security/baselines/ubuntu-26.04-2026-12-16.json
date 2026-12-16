@@ -1,5 +1,11 @@
 {
  "cve": {
+  "CVE-2017-18641|lxc-templates": {
+   "fixed_version": "",
+   "pocket": "resolute",
+   "severity": "medium",
+   "status": "unfixed"
+  },
   "CVE-2019-0154|linux-firmware": {
    "fixed_version": "",
    "pocket": "resolute",
@@ -1205,6 +1211,12 @@
    "pocket": "resolute",
    "severity": "medium",
    "status": "fixed"
+  },
+  "CVE-2026-100395|lxc": {
+   "fixed_version": "",
+   "pocket": "esm-apps/resolute",
+   "severity": "medium",
+   "status": "unfixed"
   },
   "CVE-2026-101291|qemu": {
    "fixed_version": "",
@@ -5409,6 +5421,12 @@
   "CVE-2026-39113|sqlite3": {
    "fixed_version": "3.46.1-9ubuntu0.3",
    "pocket": "resolute",
+   "severity": "medium",
+   "status": "fixed"
+  },
+  "CVE-2026-39402|lxc": {
+   "fixed_version": "1:6.0.6-1ubuntu1+esm1",
+   "pocket": "esm-apps/resolute",
    "severity": "medium",
    "status": "fixed"
   },
@@ -46631,11 +46649,11 @@
    "usn_oval_generated": "2026-12-15T00:33:05",
    "usn_oval_url": "https://security-metadata.canonical.com/oval/com.ubuntu.resolute.usn.oval.xml.bz2"
   },
-  "generated_at": "2026-12-16T04:42:41.493858+00:00",
+  "generated_at": "2026-12-16T05:53:32.203450+00:00",
   "release": "resolute",
   "scope": {
-   "cve_records": 7770,
-   "fixed": 7374,
+   "cve_records": 7773,
+   "fixed": 7375,
    "packages": [
     "apparmor",
     "apt",
@@ -46660,6 +46678,8 @@
     "linux",
     "linux-firmware",
     "lvm2",
+    "lxc",
+    "lxc-templates",
     "netplan.io",
     "nfs-utils",
     "open-iscsi",
@@ -47742,6 +47762,38 @@
       },
       {
        "id": "CVE-2026-19617",
+       "severity": "medium",
+       "usns": []
+      }
+     ],
+     "usn_records": 0
+    },
+    "lxc": {
+     "cve_records": 2,
+     "fixed": 1,
+     "latest_usns": [
+      "USN-8826-1"
+     ],
+     "unfixed": 1,
+     "unfixed_high_critical": [],
+     "unfixed_list": [
+      {
+       "id": "CVE-2026-100395",
+       "severity": "medium",
+       "usns": []
+      }
+     ],
+     "usn_records": 1
+    },
+    "lxc-templates": {
+     "cve_records": 1,
+     "fixed": 0,
+     "latest_usns": [],
+     "unfixed": 1,
+     "unfixed_high_critical": [],
+     "unfixed_list": [
+      {
+       "id": "CVE-2017-18641",
        "severity": "medium",
        "usns": []
       }
@@ -49357,10 +49409,10 @@
      "usn_records": 1
     }
    },
-   "unfixed_or_unknown": 396,
-   "unique_cves": 7598,
-   "unique_usns": 73,
-   "usn_records": 73
+   "unfixed_or_unknown": 398,
+   "unique_cves": 7601,
+   "unique_usns": 74,
+   "usn_records": 74
   }
  },
  "usn": {
@@ -49572,6 +49624,11 @@
   "USN-8820-1|curl": {
    "fixed_version": "8.18.0-1ubuntu2.7",
    "pocket": "resolute",
+   "status": "fixed"
+  },
+  "USN-8826-1|lxc": {
+   "fixed_version": "1:6.0.6-1ubuntu1+esm1",
+   "pocket": "esm-apps/resolute",
    "status": "fixed"
   },
   "USN-8831-1|libvirt": {

@@ -50,8 +50,11 @@ yang membuat tap pada bridge; hardening itu akan mematahkannya. Unit API tetap
 
 ```bash
 sudo apt update && sudo apt install -y qemu-kvm qemu-utils qemu-bridge-helper ovmf seabios \
-  genisoimage cloud-image-utils cpu-checker bridge-utils iproute2 iptables nftables socat \
+  genisoimage cloud-image-utils cpu-checker lxc lxc-templates bridge-utils iproute2 iptables nftables socat \
   lvm2 thin-provisioning-tools nfs-common open-iscsi apparmor-utils
+# Container unprivileged: alokasi subuid/subgid user ogpve + izin veth ke bridge
+echo 'ogpve:100000:65536' | sudo tee -a /etc/subuid /etc/subgid
+echo 'ogpve veth vmbr0 10' | sudo tee -a /etc/lxc/lxc-usernet
 sudo useradd --system --home-dir /var/lib/ogpve --shell /usr/sbin/nologin ogpve
 sudo usermod -aG kvm ogpve
 sudo install -D -m 0755 bin/ogpve-api bin/ogpve-agent /usr/local/bin/

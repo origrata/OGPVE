@@ -18,6 +18,7 @@ import (
 	"ogpve/internal/config"
 	"ogpve/internal/db"
 	"ogpve/internal/hypervisor"
+	"ogpve/internal/lxcdrv"
 	"ogpve/internal/nodeinfo"
 	"ogpve/internal/task"
 )
@@ -51,6 +52,7 @@ func main() {
 		writeJSON(w, http.StatusOK, nodeinfo.Collect(opts))
 	})
 	mux.HandleFunc("GET /v1/vms/{vmid}/console", consoleHandler)
+	mux.HandleFunc("GET /v1/containers/{ctid}/console", containerConsoleHandler)
 
 	server := &http.Server{Addr: *listen, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -65,6 +67,12 @@ func main() {
 		"node.inventory.refresh": inventoryRefreshHandler(opts),
 	}
 	for typ, h := range manager.Handlers() {
+		handlers[typ] = h
+	}
+	ctManager := &hypervisor.ContainerManager{
+		Store: store, Logger: logger, Driver: &lxcdrv.Driver{},
+	}
+	for typ, h := range ctManager.Handlers() {
 		handlers[typ] = h
 	}
 	worker := &task.Worker{

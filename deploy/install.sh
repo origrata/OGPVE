@@ -141,7 +141,7 @@ fi
 # ---------------------------------------------------------------- paket host
 PACKAGES=(
   qemu-kvm qemu-utils qemu-bridge-helper ovmf seabios
-  genisoimage cloud-image-utils cpu-checker
+  genisoimage cloud-image-utils cpu-checker lxc lxc-templates
   bridge-utils iproute2 iptables nftables socat
   lvm2 thin-provisioning-tools nfs-common open-iscsi
   ca-certificates curl wget tar gzip xz-utils zstd
@@ -159,6 +159,22 @@ if ! id ogpve >/dev/null 2>&1; then
   run useradd --system --home-dir /var/lib/ogpve --shell /usr/sbin/nologin ogpve
 fi
 run usermod -aG kvm ogpve
+# Rentang subuid/subgid untuk container unprivileged milik user ogpve (ADR-0001).
+run bash -c "touch /etc/subuid /etc/subgid; grep -qx 'ogpve:100000:65536' /etc/subuid || echo 'ogpve:100000:65536' >> /etc/subuid; grep -qx 'ogpve:100000:65536' /etc/subgid || echo 'ogpve:100000:65536' >> /etc/subgid"
+# Izin user ogpve memasang veth ke bridge pada mode unprivileged.
+run bash -c "install -d -m 0755 /etc/lxc; touch /etc/lxc/lxc-usernet; grep -qx 'ogpve veth ${BRIDGE_NAME} 10' /etc/lxc/lxc-usernet || echo 'ogpve veth ${BRIDGE_NAME} 10' >> /etc/lxc/lxc-usernet"
+# Konfigurasi default LXC user ogpve (idmap dari rentang subuid di atas).
+if [[ "${DRY_RUN}" -eq 0 && -e /var/lib/ogpve/.config/lxc/default.conf ]]; then
+  echo "Tetap memakai konfigurasi LXC user yang ada: /var/lib/ogpve/.config/lxc/default.conf"
+else
+  run install -d -o ogpve -g ogpve -m 0750 /var/lib/ogpve/.config/lxc
+  printf '+ menulis /var/lib/ogpve/.config/lxc/default.conf (idmap 100000:65536)\n'
+  if [[ "${DRY_RUN}" -eq 0 ]]; then
+    printf 'lxc.include = /etc/lxc/default.conf\nlxc.idmap = u 0 100000 65536\nlxc.idmap = g 0 100000 65536\n' > /var/lib/ogpve/.config/lxc/default.conf
+    chown ogpve:ogpve /var/lib/ogpve/.config/lxc/default.conf
+    chmod 0644 /var/lib/ogpve/.config/lxc/default.conf
+  fi
+fi
 run install -d -o ogpve -g ogpve -m 0750 /var/lib/ogpve
 run install -d -o ogpve -g ogpve -m 0750 /var/lib/ogpve/data
 run install -d -o ogpve -g ogpve -m 0750 "${STORAGE_PATH}"
