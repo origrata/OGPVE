@@ -16,6 +16,7 @@ const activeKey = computed(() => {
   if (route.path.startsWith('/audit')) return '/audit'
   if (route.path.startsWith('/tokens')) return '/tokens'
   if (route.path.startsWith('/notifications')) return '/notifications'
+  if (route.path.startsWith('/nodes')) return '/nodes'
   return '/'
 })
 const pageTitle = computed(() => {
@@ -27,12 +28,13 @@ const pageTitle = computed(() => {
   if (route.path.startsWith('/audit')) return 'Audit Log'
   if (route.path.startsWith('/tokens')) return 'API Token Saya'
   if (route.path.startsWith('/notifications')) return 'Notifikasi'
+  if (route.path.startsWith('/nodes')) return 'Nodes'
   return 'Dashboard'
 })
 
 const menuOptions: MenuOption[] = [
   { label: 'Dashboard', key: '/' },
-  { label: 'Node', key: '/' },
+  { label: 'Nodes', key: '/nodes' },
   { label: 'Virtual Machines', key: '/vms' },
   { label: 'Storage', key: '/storages' },
   { label: 'Tasks', key: '/tasks' },

@@ -73,6 +73,17 @@ func (s *Server) handleCreateContainer(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if !s.validateNodeRef(w, r, in.NodeID) {
+		return
+	}
+	if in.StorageID != nil && *in.StorageID > 0 {
+		st, err := s.db.GetStorage(r.Context(), *in.StorageID)
+		if err == nil && storageNodeMismatch(st, in.NodeID) {
+			writeError(w, http.StatusBadRequest, "storage_node_mismatch",
+				"storage terikat node '"+st.NodeID+"' tetapi container memilih node '"+in.NodeID+"'")
+			return
+		}
+	}
 	existing, _ := s.db.ListContainers(r.Context())
 	for _, c := range existing {
 		if c.Name == in.Name {
@@ -85,7 +96,7 @@ func (s *Server) handleCreateContainer(w http.ResponseWriter, r *http.Request) {
 		in.UserID = &uid
 	}
 	params, _ := json.Marshal(in)
-	t, aerr := s.enqueueTask(r.Context(), userIDFrom(r), "ct.create", params, "ctname:"+in.Name)
+	t, aerr := s.enqueueTaskNode(r.Context(), userIDFrom(r), "ct.create", params, "ctname:"+in.Name, in.NodeID)
 	if aerr != nil {
 		writeError(w, aerr.status, aerr.code, aerr.message)
 		return
@@ -268,7 +279,7 @@ func (s *Server) handleDeleteCTSnapshot(w http.ResponseWriter, r *http.Request) 
 	s.enqueueCTTask(w, r, ctid, "ct.snapshot.delete", map[string]any{"ctid": ctid, "name": snap.Name})
 }
 
-// handleCloneContainer: POST /api/v1/containers/{ctid}/clone {name, target_storage_id?}
+// handleCloneContainer: POST /api/v1/containers/{ctid}/clone {name, target_storage_id?, node_id?}
 func (s *Server) handleCloneContainer(w http.ResponseWriter, r *http.Request) {
 	ctid, ok := parseCTID(w, r)
 	if !ok {
@@ -280,6 +291,7 @@ func (s *Server) handleCloneContainer(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Name            string `json:"name"`
 		TargetStorageID int64  `json:"target_storage_id,omitempty"`
+		NodeID          string `json:"node_id,omitempty"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body); err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", "body JSON tidak valid")
@@ -290,24 +302,46 @@ func (s *Server) handleCloneContainer(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad_request", "nama container clone harus [A-Za-z0-9-] diawali alfanumerik, maks 32 karakter")
 		return
 	}
-	existing, err := s.db.ListContainers(r.Context())
-	if err == nil {
-		for _, c := range existing {
-			if c.Name == body.Name {
-				writeError(w, http.StatusConflict, "already_exists", "nama container sudah dipakai")
-				return
-			}
-		}
+	if !s.validateNodeRef(w, r, body.NodeID) {
+		return
 	}
 	if body.TargetStorageID > 0 {
-		if _, err := s.db.GetStorage(r.Context(), body.TargetStorageID); err != nil {
+		st, err := s.db.GetStorage(r.Context(), body.TargetStorageID)
+		if err != nil {
 			writeError(w, http.StatusBadRequest, "bad_request", "target_storage_id tidak ditemukan")
 			return
 		}
+		if storageNodeMismatch(st, body.NodeID) {
+			writeError(w, http.StatusBadRequest, "storage_node_mismatch",
+				"target storage '"+st.Name+"' tidak sesuai dengan node "+body.NodeID)
+			return
+		}
 	}
-	s.enqueueCTTask(w, r, ctid, "ct.clone", map[string]any{
+	existing, err := s.db.ListContainers(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "gagal membaca container")
+		return
+	}
+	for _, c := range existing {
+		if c.Name == body.Name {
+			writeError(w, http.StatusConflict, "already_exists", "nama container sudah dipakai")
+			return
+		}
+	}
+	nodeID := body.NodeID
+	if nodeID == "" {
+		nodeID = s.ctNodeIDFor(r.Context(), ctid)
+	}
+	rawParams, _ := json.Marshal(map[string]any{
 		"ctid": ctid, "name": body.Name, "target_storage_id": body.TargetStorageID,
+		"node_id": body.NodeID,
 	})
+	t, aerr := s.enqueueTaskNode(r.Context(), userIDFrom(r), "ct.clone", rawParams, "ct:"+strconv.Itoa(ctid), nodeID)
+	if aerr != nil {
+		writeError(w, aerr.status, aerr.code, aerr.message)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, t)
 }
 
 // handleContainerConsole: WS /api/v1/containers/{ctid}/console
@@ -324,5 +358,5 @@ func (s *Server) handleContainerConsole(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusConflict, "ct_not_running", "container tidak sedang berjalan")
 		return
 	}
-	s.proxyWS(w, r, "/v1/containers/"+strconv.Itoa(ctid)+"/console", ctid)
+	s.proxyWS(w, r, "/v1/containers/"+strconv.Itoa(ctid)+"/console", ctid, s.ctNodeIDFor(r.Context(), ctid))
 }

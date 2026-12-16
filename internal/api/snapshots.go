@@ -126,6 +126,7 @@ func (s *Server) handleCloneVM(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Name            string `json:"name"`
 		TargetStorageID int64  `json:"target_storage_id,omitempty"`
+		NodeID          string `json:"node_id,omitempty"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body); err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", "body JSON tidak valid")
@@ -136,6 +137,21 @@ func (s *Server) handleCloneVM(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad_request", "nama VM clone tidak valid")
 		return
 	}
+	if !s.validateNodeRef(w, r, body.NodeID) {
+		return
+	}
+	if body.TargetStorageID > 0 {
+		st, err := s.db.GetStorage(r.Context(), body.TargetStorageID)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "bad_request", "target_storage_id tidak ditemukan")
+			return
+		}
+		if storageNodeMismatch(st, body.NodeID) {
+			writeError(w, http.StatusBadRequest, "storage_node_mismatch",
+				"target storage '"+st.Name+"' tidak sesuai dengan node "+body.NodeID)
+			return
+		}
+	}
 	existing, err := s.db.ListVMs(r.Context())
 	if err == nil {
 		for _, v := range existing {
@@ -145,15 +161,20 @@ func (s *Server) handleCloneVM(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	if body.TargetStorageID > 0 {
-		if _, err := s.db.GetStorage(r.Context(), body.TargetStorageID); err != nil {
-			writeError(w, http.StatusBadRequest, "bad_request", "target_storage_id tidak ditemukan")
-			return
-		}
+	nodeID := body.NodeID
+	if nodeID == "" {
+		nodeID = s.vmNodeIDFor(r.Context(), vmid)
 	}
-	s.enqueueVMTask(w, r, vmid, "vm.clone", map[string]any{
+	rawParams, _ := json.Marshal(map[string]any{
 		"vmid": vmid, "name": body.Name, "target_storage_id": body.TargetStorageID,
+		"node_id": body.NodeID,
 	})
+	t, aerr := s.enqueueTaskNode(r.Context(), userIDFrom(r), "vm.clone", rawParams, "vm:"+strconv.Itoa(vmid), nodeID)
+	if aerr != nil {
+		writeError(w, aerr.status, aerr.code, aerr.message)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, t)
 }
 
 // handleMakeTemplate: POST /api/v1/vms/{vmid}/actions/make-template (langsung, bukan task)

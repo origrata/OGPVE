@@ -93,6 +93,7 @@ type NewNIC struct {
 // NewVM adalah input pembuatan VM (VMID dialokasikan DB: mulai 100).
 type NewVM struct {
 	Name            string       `json:"name"`
+	NodeID          string       `json:"node_id,omitempty"` // hostname node tujuan; kosong = lokal/tanpa penargetan
 	Cores           int          `json:"cores"`
 	MemoryMB        int          `json:"memory_mb"`
 	MachineType     string       `json:"machine_type,omitempty"`
@@ -150,9 +151,9 @@ func (s *Store) CreateVM(ctx context.Context, in NewVM) (VMDetail, error) {
 	defer tx.Rollback() // nol bila sudah Commit
 
 	res, err := tx.ExecContext(ctx, `
-		INSERT INTO vms(vmid, name, cores, memory_mb, machine_type, bios, boot_order, user_id, firewall_enabled)
-		VALUES ((SELECT COALESCE(MAX(vmid), 99) + 1 FROM vms), ?, ?, ?, ?, ?, ?, ?, ?)`,
-		in.Name, in.Cores, in.MemoryMB, in.MachineType, in.BIOS, in.BootOrder, in.UserID, boolToInt(in.FirewallEnabled))
+		INSERT INTO vms(vmid, name, node_id, cores, memory_mb, machine_type, bios, boot_order, user_id, firewall_enabled)
+		VALUES ((SELECT COALESCE(MAX(vmid), 99) + 1 FROM vms), ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		in.Name, in.NodeID, in.Cores, in.MemoryMB, in.MachineType, in.BIOS, in.BootOrder, in.UserID, boolToInt(in.FirewallEnabled))
 	if err != nil {
 		return VMDetail{}, err
 	}
@@ -430,6 +431,13 @@ func (s *Store) DeleteDisk(ctx context.Context, vmid int, diskID int64) (VMDisk,
 		return VMDisk{}, err
 	}
 	return *target, nil
+}
+
+// SetVMNodeID mencatat node pemilik VM (mis. agent mencap VM legacy saat start).
+func (s *Store) SetVMNodeID(ctx context.Context, vmid int, nodeID string) error {
+	_, err := s.DB.ExecContext(ctx,
+		`UPDATE vms SET node_id = ?, updated_at = datetime('now') WHERE vmid = ?`, nodeID, vmid)
+	return err
 }
 
 // SetVMStatus memperbarui status VM (disinkron driver runtime dari QMP/proses).

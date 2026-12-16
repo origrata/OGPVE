@@ -13,8 +13,11 @@ type Storage struct {
 	Type      string `json:"type"`
 	Path      string `json:"path"`
 	Enabled   bool   `json:"enabled"`
+	NodeID    string `json:"node_id,omitempty"` // terikat node ini; kosong = tidak terikat
 	CreatedAt string `json:"created_at"`
 }
+
+const storageColumns = `id, name, type, path, enabled, node_id, created_at`
 
 // StorageFile adalah konten terdaftar di storage (ISO hasil upload / disk import).
 type StorageFile struct {
@@ -30,7 +33,7 @@ type StorageFile struct {
 func scanStorage(row interface{ Scan(dest ...any) error }) (Storage, error) {
 	var s Storage
 	var enabled int
-	err := row.Scan(&s.ID, &s.Name, &s.Type, &s.Path, &enabled, &s.CreatedAt)
+	err := row.Scan(&s.ID, &s.Name, &s.Type, &s.Path, &enabled, &s.NodeID, &s.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Storage{}, ErrNotFound
 	}
@@ -40,7 +43,12 @@ func scanStorage(row interface{ Scan(dest ...any) error }) (Storage, error) {
 
 // CreateStorage membuat pool baru.
 func (s *Store) CreateStorage(ctx context.Context, name, typ, path string) (Storage, error) {
-	res, err := s.DB.ExecContext(ctx, `INSERT INTO storages(name, type, path) VALUES (?, ?, ?)`, name, typ, path)
+	return s.CreateStorageWithNode(ctx, name, typ, path, "")
+}
+
+// CreateStorageWithNode membuat pool baru yang terikat nodeID (kosong = tidak terikat).
+func (s *Store) CreateStorageWithNode(ctx context.Context, name, typ, path, nodeID string) (Storage, error) {
+	res, err := s.DB.ExecContext(ctx, `INSERT INTO storages(name, type, path, node_id) VALUES (?, ?, ?, ?)`, name, typ, path, nodeID)
 	if err != nil {
 		return Storage{}, err
 	}
@@ -53,7 +61,7 @@ func (s *Store) CreateStorage(ctx context.Context, name, typ, path string) (Stor
 
 // ListStorages mengurutkan berdasarkan nama.
 func (s *Store) ListStorages(ctx context.Context) ([]Storage, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT id, name, type, path, enabled, created_at FROM storages ORDER BY name`)
+	rows, err := s.DB.QueryContext(ctx, `SELECT `+storageColumns+` FROM storages ORDER BY name`)
 	if err != nil {
 		return nil, err
 	}
@@ -72,7 +80,7 @@ func (s *Store) ListStorages(ctx context.Context) ([]Storage, error) {
 // GetStorage mengambil satu pool.
 func (s *Store) GetStorage(ctx context.Context, id int64) (Storage, error) {
 	return scanStorage(s.DB.QueryRowContext(ctx,
-		`SELECT id, name, type, path, enabled, created_at FROM storages WHERE id = ?`, id))
+		`SELECT `+storageColumns+` FROM storages WHERE id = ?`, id))
 }
 
 // DeleteStorage menghapus pool kosong (tanpa disk VM dan tanpa konten).

@@ -150,6 +150,16 @@ func (s *Server) handleCreateVM(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !s.validateNodeRef(w, r, in.NodeID) {
+		return
+	}
+	for _, st := range storages {
+		if storageNodeMismatch(st, in.NodeID) {
+			writeError(w, http.StatusBadRequest, "storage_node_mismatch",
+				"storage '"+st.Name+"' terikat node '"+st.NodeID+"' tetapi VM memilih node '"+in.NodeID+"'")
+			return
+		}
+	}
 	if user := currentUser(r); user != nil {
 		uid := user.ID
 		in.UserID = &uid

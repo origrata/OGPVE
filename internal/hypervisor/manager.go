@@ -516,6 +516,7 @@ type cloneParams struct {
 	VMID            int    `json:"vmid"`
 	Name            string `json:"name"`
 	TargetStorageID int64  `json:"target_storage_id,omitempty"`
+	NodeID          string `json:"node_id,omitempty"` // hostname node tujuan clone; kosong = node sumber
 }
 
 // diskPaths memetakan diskID -> path berkas absolutnya.
@@ -739,6 +740,11 @@ func (m *Manager) handleClone(tc *task.Context) error {
 	cloned, err := m.Store.CloneVM(ctx, p.VMID, p.Name, p.TargetStorageID)
 	if err != nil {
 		return fmt.Errorf("buat definisi clone: %w", err)
+	}
+	if p.NodeID != "" {
+		if err := m.Store.SetVMNodeID(ctx, cloned.VM.VMID, p.NodeID); err != nil {
+			return fmt.Errorf("tetapkan node pada clone VM: %w", err)
+		}
 	}
 	tc.Log("clone VM %d -> VMID %d (%s), menyalin %d disk", p.VMID, cloned.VM.VMID, p.Name, len(cloned.Disks))
 	srcPaths, _, err := m.diskPaths(ctx, src)

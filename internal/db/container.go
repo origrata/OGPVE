@@ -29,6 +29,7 @@ type Container struct {
 // NewContainer adalah input pembuatan container (CTID dialokasikan DB mulai 200).
 type NewContainer struct {
 	Name         string `json:"name"`
+	NodeID       string `json:"node_id,omitempty"` // hostname node tujuan; kosong = lokal/tanpa penargetan
 	Distro       string `json:"distro,omitempty"`
 	Release      string `json:"release,omitempty"`
 	Arch         string `json:"arch,omitempty"`
@@ -73,9 +74,9 @@ func (s *Store) CreateContainer(ctx context.Context, in NewContainer) (Container
 		unpriv = 0
 	}
 	res, err := s.DB.ExecContext(ctx, `
-		INSERT INTO containers(ctid, name, distro, release, arch, storage_id, cores, memory_mb, bridge, unprivileged, user_id)
-		VALUES ((SELECT COALESCE(MAX(ctid), 199) + 1 FROM containers), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		in.Name, distro, in.Release, arch, in.StorageID, cores, in.MemoryMB, in.Bridge, unpriv, in.UserID)
+		INSERT INTO containers(ctid, name, node_id, distro, release, arch, storage_id, cores, memory_mb, bridge, unprivileged, user_id)
+		VALUES ((SELECT COALESCE(MAX(ctid), 199) + 1 FROM containers), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		in.Name, in.NodeID, distro, in.Release, arch, in.StorageID, cores, in.MemoryMB, in.Bridge, unpriv, in.UserID)
 	if err != nil {
 		return Container{}, err
 	}
@@ -107,6 +108,13 @@ func (s *Store) ListContainers(ctx context.Context) ([]Container, error) {
 // GetContainer mengambil satu container berdasarkan CTID publik.
 func (s *Store) GetContainer(ctx context.Context, ctid int) (Container, error) {
 	return scanContainer(s.DB.QueryRowContext(ctx, `SELECT `+containerColumns+` FROM containers WHERE ctid = ?`, ctid))
+}
+
+// SetContainerNodeID mencatat node pemilik container (agent mencap container legacy saat start).
+func (s *Store) SetContainerNodeID(ctx context.Context, ctid int, nodeID string) error {
+	_, err := s.DB.ExecContext(ctx,
+		`UPDATE containers SET node_id = ?, updated_at = datetime('now') WHERE ctid = ?`, nodeID, ctid)
+	return err
 }
 
 // SetContainerStatus memperbarui status container.

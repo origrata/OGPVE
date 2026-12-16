@@ -28,6 +28,10 @@ type Collector struct {
 	Logger    *slog.Logger
 	Interval  time.Duration
 	Retention time.Duration
+	// LocalNodeID identitas node lokal (hostname); VM yang node_id-nya
+	// berbeda tidak boleh diproses oleh collector ini (pidfile/QMP-nya
+	// ada di run-dir node lain).
+	LocalNodeID string
 
 	mu    sync.Mutex
 	last  map[int]sampleState
@@ -92,6 +96,9 @@ func (c *Collector) collectOnce(ctx context.Context) {
 	}
 	now := time.Now()
 	for _, vm := range vms {
+		if !c.ownsVM(vm) {
+			continue
+		}
 		if vm.Status != "running" && vm.Status != "paused" {
 			// bersihkan state sampel VM yang berhenti agar laju berikutnya bersih
 			c.mu.Lock()
@@ -114,7 +121,32 @@ func (c *Collector) collectOnce(ctx context.Context) {
 	}
 }
 
+// ownsVM melindungi collector agar hanya memproses VM milik node lokal.
+// VM yang node_id-nya berbeda memiliki pidfile/QMP di run-dir node lain;
+// memprosesnya di sini akan salah menandai status "stopped".
+func (c *Collector) ownsVM(vm db.VM) bool {
+	if vm.NodeID == "" || vm.NodeID == c.localNodeHostname() {
+		return true
+	}
+	c.logger().Warn("metrics: skip VM milik node lain", "vmid", vm.VMID, "node_id", vm.NodeID)
+	return false
+}
+
+func (c *Collector) localNodeHostname() string {
+	if c.LocalNodeID != "" {
+		return c.LocalNodeID
+	}
+	h, err := os.Hostname()
+	if err != nil {
+		return ""
+	}
+	return h
+}
+
 func (c *Collector) collectVM(ctx context.Context, vm db.VM, now time.Time) {
+	if !c.ownsVM(vm) {
+		return
+	}
 	pidPath := filepath.Join(c.Manager.runDir(), fmt.Sprintf("%d.pid", vm.VMID))
 	pidBytes, err := os.ReadFile(pidPath)
 	if err != nil {

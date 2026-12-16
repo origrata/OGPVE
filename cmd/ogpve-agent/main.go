@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -59,6 +60,15 @@ func main() {
 	defer stop()
 
 	hostname, _ := os.Hostname()
+	// Daftar diri sebagai node cluster (idempotent; flag enabled dipertahankan
+	// oleh UpsertNode yang tidak menyentuh kolom enabled).
+	info := nodeinfo.Collect(opts)
+	infoRaw, _ := json.Marshal(info)
+	if err := store.UpsertNode(context.Background(), hostname, listenAgentURL(*listen), string(infoRaw)); err != nil {
+		logger.Error("daftar node sebagai agent gagal", "hostname", hostname, "error", err)
+		os.Exit(1)
+	}
+
 	manager := &hypervisor.Manager{
 		Store: store, Logger: logger, RunDir: *runDir,
 		OVMFCode: *ovmfCode, OVMFVarsTemplate: *ovmfVars,
@@ -83,8 +93,26 @@ func main() {
 	}
 	go worker.Run(ctx)
 
-	collector := &hypervisor.Collector{Store: store, Manager: manager, Logger: logger}
+	collector := &hypervisor.Collector{Store: store, Manager: manager, Logger: logger, LocalNodeID: hostname}
 	go collector.Run(ctx)
+
+	// Heartbeat node: perbarui last_seen + info snapshot tiap 30 dtk.
+	go func() {
+		t := time.NewTicker(30 * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				bi := nodeinfo.Collect(opts)
+				biRaw, _ := json.Marshal(bi)
+				if err := store.TouchNode(ctx, hostname, string(biRaw)); err != nil {
+					logger.Warn("heartbeat node gagal", "hostname", hostname, "error", err)
+				}
+			}
+		}
+	}()
 
 	go func() {
 		<-ctx.Done()
@@ -98,6 +126,21 @@ func main() {
 		logger.Error("agent berhenti", "error", err)
 		os.Exit(1)
 	}
+}
+
+// listenAgentURL mengubah flag listen (mis. "0.0.0.0:8080") menjadi URL
+// agent yang bisa dipakai browser/API untuk memanggil info node.
+func listenAgentURL(listen string) string {
+	l := strings.TrimSpace(listen)
+	if i := strings.LastIndex(l, ":"); i > 0 {
+		if l[:i] == "0.0.0.0" || l[:i] == "::" {
+			l = "localhost" + l[i:]
+		}
+	}
+	if !strings.Contains(l, "://") {
+		l = "http://" + l
+	}
+	return l
 }
 
 func envOr(key, def string) string {

@@ -26,11 +26,13 @@ func (s *Server) handleConsoleProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.proxyWS(w, r, "/v1/vms/"+strconv.Itoa(vmid)+"/console", vmid)
+	s.proxyWS(w, r, "/v1/vms/"+strconv.Itoa(vmid)+"/console", vmid, s.vmNodeIDFor(r.Context(), vmid))
 }
 
 // proxyWS meneruskan WebSocket browser ke endpoint console agent (VM/container).
-func (s *Server) proxyWS(w http.ResponseWriter, r *http.Request, agentPath string, vmid int) {
+// nodeID (hostname node pemilik workload; kosong = agent lokal) menentukan
+// agent URL tujuan.
+func (s *Server) proxyWS(w http.ResponseWriter, r *http.Request, agentPath string, vmid int, nodeID string) {
 	clientConn, err := websocket.Accept(w, r, &websocket.AcceptOptions{})
 	if err != nil {
 		s.logger.Warn("console ws accept gagal", "vmid", vmid, "error", err)
@@ -41,7 +43,11 @@ func (s *Server) proxyWS(w http.ResponseWriter, r *http.Request, agentPath strin
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 
-	agentWS := strings.Replace(s.agentURL, "http://", "ws://", 1)
+	agentBase := s.agentURL
+	if nodeID != "" {
+		agentBase = s.agentURLForNode(r.Context(), nodeID)
+	}
+	agentWS := strings.Replace(agentBase, "http://", "ws://", 1)
 	agentWS = strings.Replace(agentWS, "https://", "wss://", 1)
 	agentConn, _, err := websocket.Dial(ctx, agentWS+agentPath, nil)
 	if err != nil {

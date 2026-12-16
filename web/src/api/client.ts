@@ -117,6 +117,18 @@ export const api = {
     request<Task>('/api/v1/nodes/local/tasks/inventory-refresh', { method: 'POST' }),
   cancelTask: (id: string) =>
     request<Task>(`/api/v1/tasks/${encodeURIComponent(id)}/cancel`, { method: 'POST' }),
+  listNodes: () => request<{ nodes: Node[] }>('/api/v1/nodes'),
+  getNode: (hostname: string) => request<Node>(`/api/v1/nodes/${encodeURIComponent(hostname)}`),
+  createNode: (input: { hostname: string; agent_url: string }) =>
+    request<Node>('/api/v1/nodes', { method: 'POST', body: JSON.stringify(input) }),
+  updateNode: (hostname: string, input: { enabled?: boolean; agent_url?: string }) =>
+    request<Node>(`/api/v1/nodes/${encodeURIComponent(hostname)}`, { method: 'PUT', body: JSON.stringify(input) }),
+  deleteNode: (hostname: string) =>
+    request<{ status: string }>(`/api/v1/nodes/${encodeURIComponent(hostname)}`, { method: 'DELETE' }),
+  refreshNode: (hostname: string) =>
+    request<{ node: Node; info: NodeInfo }>(`/api/v1/nodes/${encodeURIComponent(hostname)}/refresh`, { method: 'POST' }),
+  refreshNodeInventory: (hostname: string) =>
+    request<Task>(`/api/v1/nodes/${encodeURIComponent(hostname)}/tasks/inventory-refresh`, { method: 'POST' }),
   listStorages: () => request<{ storages: Storage[] }>('/api/v1/storages'),
   createStorage: (name: string, path: string) =>
     request<Storage>('/api/v1/storages', {
@@ -476,6 +488,18 @@ export async function uploadISO(storageId: number, file: File): Promise<StorageF
     throw new Error(body.error?.message ?? `Upload gagal (HTTP ${res.status})`)
   }
   return body
+}
+
+export interface Node {
+  id: number
+  hostname: string
+  agent_url: string
+  info_json?: string
+  enabled: boolean
+  last_seen_at: string
+  created_at: string
+  updated_at: string
+  online: boolean
 }
 
 export interface Storage {

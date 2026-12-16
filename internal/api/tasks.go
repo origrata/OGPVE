@@ -51,11 +51,18 @@ const inventoryResourceKey = "node:local:inventory"
 
 type createTaskRequest struct {
 	Type       string          `json:"type"`
+	NodeID     string          `json:"node_id,omitempty"`
 	ParamsJSON json.RawMessage `json:"params,omitempty"`
 }
 
 // enqueueTask membuat task dari konteks terverifikasi; dipakai endpoint HTTP & scheduler.
 func (s *Server) enqueueTask(ctx context.Context, userID *int64, taskType string, params json.RawMessage, resourceKey string) (db.Task, *apiError) {
+	return s.enqueueTaskNode(ctx, userID, taskType, params, resourceKey, "")
+}
+
+// enqueueTaskNode seperti enqueueTask tetapi menargetkan task ke satu node
+// (nodeID kosong = worker mana pun boleh meng-claim, perilaku lama).
+func (s *Server) enqueueTaskNode(ctx context.Context, userID *int64, taskType string, params json.RawMessage, resourceKey, nodeID string) (db.Task, *apiError) {
 	if s.db == nil {
 		return db.Task{}, &apiError{http.StatusServiceUnavailable, "db_unavailable", "database tidak tersedia"}
 	}
@@ -74,6 +81,9 @@ func (s *Server) enqueueTask(ctx context.Context, userID *int64, taskType string
 	}
 	if resourceKey != "" {
 		t.ResourceKey = &resourceKey
+	}
+	if nodeID != "" {
+		t.NodeID = &nodeID
 	}
 	if err := s.db.CreateTask(ctx, t); err != nil {
 		if errors.Is(err, db.ErrTaskLocked) {
@@ -154,7 +164,11 @@ func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if req.NodeID != "" && !s.validateNodeRef(w, r, req.NodeID) {
+		return
+	}
 	resourceKey := ""
+	nodeID := req.NodeID
 	if req.Type == "node.inventory.refresh" {
 		resourceKey = inventoryResourceKey
 	}
@@ -164,6 +178,9 @@ func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 		}
 		if err := json.Unmarshal(req.ParamsJSON, &p); err == nil && p.VMID > 0 {
 			resourceKey = "vm:" + strconv.Itoa(p.VMID)
+			if nodeID == "" {
+				nodeID = s.vmNodeIDFor(r.Context(), p.VMID)
+			}
 		}
 	}
 	if strings.HasPrefix(req.Type, "ct.") {
@@ -172,9 +189,12 @@ func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 		}
 		if err := json.Unmarshal(req.ParamsJSON, &p); err == nil && p.CTID > 0 {
 			resourceKey = "ct:" + strconv.Itoa(p.CTID)
+			if nodeID == "" {
+				nodeID = s.ctNodeIDFor(r.Context(), p.CTID)
+			}
 		}
 	}
-	t, aerr := s.enqueueTask(r.Context(), userIDFrom(r), req.Type, req.ParamsJSON, resourceKey)
+	t, aerr := s.enqueueTaskNode(r.Context(), userIDFrom(r), req.Type, req.ParamsJSON, resourceKey, nodeID)
 	if aerr != nil {
 		writeError(w, aerr.status, aerr.code, aerr.message)
 		return

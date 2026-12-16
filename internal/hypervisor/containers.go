@@ -55,6 +55,7 @@ type ctCreateParams struct {
 	MemoryMB     int    `json:"memory_mb,omitempty"`
 	Bridge       string `json:"bridge,omitempty"`
 	Unprivileged *bool  `json:"unprivileged,omitempty"`
+	NodeID       string `json:"node_id,omitempty"` // hostname node tujuan; kosong = lokal
 }
 
 type ctParams struct {
@@ -85,7 +86,7 @@ func (cm *ContainerManager) handleCreate(tc *task.Context) error {
 	c, err := cm.Store.CreateContainer(ctx, db.NewContainer{
 		Name: p.Name, Distro: p.Distro, Release: p.Release, Arch: p.Arch,
 		StorageID: p.StorageID, Cores: p.Cores, MemoryMB: p.MemoryMB,
-		Bridge: p.Bridge, Unprivileged: p.Unprivileged, UserID: userID,
+		Bridge: p.Bridge, Unprivileged: p.Unprivileged, UserID: userID, NodeID: p.NodeID,
 	})
 	if err != nil {
 		return fmt.Errorf("buat definisi container: %w", err)
@@ -223,6 +224,7 @@ type ctCloneParams struct {
 	CTID            int    `json:"ctid"`
 	Name            string `json:"name"`
 	TargetStorageID int64  `json:"target_storage_id,omitempty"`
+	NodeID          string `json:"node_id,omitempty"` // hostname node tujuan clone; kosong = node sumber
 }
 
 func (cm *ContainerManager) loadSnapshotRow(tc *task.Context, p ctSnapshotParams) (db.Container, db.CTSnapshot, context.Context, error) {
@@ -374,6 +376,11 @@ func (cm *ContainerManager) handleClone(tc *task.Context) error {
 	dst, err := cm.Store.CloneContainer(ctx, src.CTID, p.Name, p.TargetStorageID, tc.Task().UserID)
 	if err != nil {
 		return fmt.Errorf("buat definisi clone: %w", err)
+	}
+	if p.NodeID != "" {
+		if err := cm.Store.SetContainerNodeID(ctx, dst.CTID, p.NodeID); err != nil {
+			return fmt.Errorf("tetapkan node pada clone container: %w", err)
+		}
 	}
 	_ = cm.Store.SetContainerStatus(ctx, dst.CTID, "creating")
 	dstCustom := cm.rootfsPath(ctx, dst)

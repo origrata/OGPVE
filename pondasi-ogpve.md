@@ -577,8 +577,16 @@ LXC (M8: spike+ADR-0001, driver CLI `lxc` deb, create/destroy/live-start sebagai
 RBAC role-based + audit log (sudah M12: privilege granular per endpoint, role administrator/operator/viewer, manajemen user, audit login & mutasi termasuk penolakan 403; ACL per-objek per-path untuk subject user dan group sudah di atas titik `authz.EffectiveHas`), firewall dasar per-VM (M14: tap deterministik `tapv<vmid>i<idx>` bila agent ber-CAP_NET_ADMIN + bridge ada, rantai iptables `OGPF<vmid>` default-drop inbound; mode helper/user tanpa tap bernama pasti melewatkan penerapan dengan peringatan), MFA opt-in khusus administrator (sudah M13: tidak default; enroll/confirm/disable hanya User.Modify untuk admin/user, login dua langkah + recovery code), notifikasi webhook (M15: hook per-event task.completed/task.failed/backup.completed/backup.failed dengan HMAC opsional, dispatcher claim task selesai anti-duplikat, riwayat delivery tercatat).
 
 ### Fase 3 — Cluster
-PostgreSQL, join node, storage bersama (NFS/iSCSI), migrasi live, reordering VMID global,
-agent mTLS.
+Sudah ditandai sebagian (fondasi lapisan, diuji dengan unit test):
+- migrasi `0020_cluster.sql`: `nodes.enabled`, `storages.node_id`;
+- CRUD node via API (`GET/POST /api/v1/nodes`, `GET/PUT/DELETE /api/v1/nodes/{hostname}`,
+  `POST /api/v1/nodes/{hostname}/refresh`, `POST /api/v1/nodes/{hostname}/tasks/inventory-refresh`);
+  node offline = `last_seen_at` > 90 dtk; hapus node 409 bila ada workload;
+- agent mendaftarkan diri (daftar + heartbeat 30 dtk) dan API `/v1/nodes/local/info` menyinkron info node lokal;
+- penargetan node: `node_id` di task (otomatis dari VM/container tsb. lewat `vm_node_id_for`/`ctNodeIDFor`) dan di VM/container saat create; task yang `node_id` sesuai hanya di-claim oleh worker node itu; clone mempertahankan node sumber (bisa di-override lewat `node_id` di clone VM/container);
+- storage harus cocok dengan node (bila `storages.node_id` diisi);
+- console VM/container dial agen node pemilik; metrics collector hanya memproses VM milik node lokal.
+Masih menunggu: PostgreSQL, join node, storage bersama (NFS/iSCSI), migrasi live, reordering VMID global, agent mTLS.
 
 ### Fase 4 — HA & lanjutan
 HA rules + quorum/fencing, Ceph RBD, SDN/VLAN zone, replikasi, API publik stabil + CLI.

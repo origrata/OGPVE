@@ -78,6 +78,14 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/v1/groups/{id}/members/{userId}", s.requirePrivilege(authz.PrivUserModify, s.handleRemoveGroupMember))
 	// Node & task
 	mux.HandleFunc("GET /api/v1/nodes/local/info", s.requirePrivilege(authz.PrivSysAudit, s.handleLocalNodeInfo))
+	// Node CRUD & manajemen node (Fase 3).
+	mux.HandleFunc("GET /api/v1/nodes", s.requirePrivilege(authz.PrivSysAudit, s.handleListNodes))
+	mux.HandleFunc("GET /api/v1/nodes/{hostname}", s.requirePrivilege(authz.PrivSysAudit, s.handleGetNode))
+	mux.HandleFunc("POST /api/v1/nodes", s.requirePrivilege(authz.PrivUserModify, s.handleCreateNode))
+	mux.HandleFunc("PUT /api/v1/nodes/{hostname}", s.requirePrivilege(authz.PrivUserModify, s.handleUpdateNode))
+	mux.HandleFunc("DELETE /api/v1/nodes/{hostname}", s.requirePrivilege(authz.PrivUserModify, s.handleDeleteNode))
+	mux.HandleFunc("POST /api/v1/nodes/{hostname}/refresh", s.requirePrivilege(authz.PrivSysAudit, s.handleRefreshNode))
+	mux.HandleFunc("POST /api/v1/nodes/{hostname}/tasks/inventory-refresh", s.requirePrivilege(authz.PrivVMPowerMgmt, s.handleNodeInventoryRefresh))
 	mux.HandleFunc("POST /api/v1/tasks", s.requireAuth(s.handleCreateTask)) // privilege per tipe di handler
 	mux.HandleFunc("POST /api/v1/nodes/local/tasks/inventory-refresh", s.requirePrivilege(authz.PrivVMPowerMgmt, s.handleEnqueueInventory))
 	mux.HandleFunc("GET /api/v1/tasks", s.requirePrivilege(authz.PrivSysAudit, s.handleListTasks))
@@ -193,6 +201,9 @@ func (s *Server) handleLocalNodeInfo(w http.ResponseWriter, r *http.Request) {
 		if mErr == nil {
 			if uErr := s.db.UpsertNode(ctx, info.Hostname, s.agentURL, string(raw)); uErr != nil {
 				s.logger.Warn("simpan info node ke DB gagal", "hostname", info.Hostname, "error", uErr)
+			}
+			if tErr := s.db.TouchNode(ctx, info.Hostname, string(raw)); tErr != nil {
+				s.logger.Warn("perbarui last_seen node lokal gagal", "hostname", info.Hostname, "error", tErr)
 			}
 		}
 	}
