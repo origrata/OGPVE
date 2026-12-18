@@ -271,7 +271,15 @@ func TestUpdateVMKeepsBootOrderWhenOmitted(t *testing.T) {
 	}
 }
 
+func requireQemuImg(t *testing.T) {
+	t.Helper()
+	if _, err := exec.LookPath("qemu-img"); err != nil {
+		t.Skip("qemu-img tidak ada di mesin uji (CI memasang qemu-utils) — test import dilewati")
+	}
+}
+
 func TestImportUploadRejectsNonDisk(t *testing.T) {
+	requireQemuImg(t)
 	h := testServer(t, "http://127.0.0.1:9")
 	cookie := loginCookie(t, h, "admin", "benar")
 	storagePath := filepath.Join(t.TempDir(), "pool")
@@ -315,6 +323,7 @@ func uploadImportFile(t *testing.T, h http.Handler, cookie *http.Cookie, storage
 }
 
 func TestCreateVMFromImportedSource(t *testing.T) {
+	requireQemuImg(t)
 	h := testServer(t, "http://127.0.0.1:9")
 	cookie := loginCookie(t, h, "admin", "benar")
 	storagePath := filepath.Join(t.TempDir(), "pool")
@@ -405,6 +414,7 @@ func TestCreateVMFromImportedSource(t *testing.T) {
 }
 
 func TestImportSourceValidation(t *testing.T) {
+	requireQemuImg(t)
 	h := testServer(t, "http://127.0.0.1:9")
 	cookie := loginCookie(t, h, "admin", "benar")
 	storagePath := filepath.Join(t.TempDir(), "pool")
@@ -466,6 +476,7 @@ func TestImportSourceValidation(t *testing.T) {
 }
 
 func TestImportProbeRejectsMismatchedAndBrokenImages(t *testing.T) {
+	requireQemuImg(t)
 	h := testServer(t, "http://127.0.0.1:9")
 	cookie := loginCookie(t, h, "admin", "benar")
 	storagePath := filepath.Join(t.TempDir(), "pool")

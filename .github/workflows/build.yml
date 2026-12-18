@@ -37,6 +37,10 @@ jobs:
         run: test -z "$(gofmt -l cmd internal)"
       - name: go vet
         run: go vet ./...
+      - name: Pasang qemu-utils (probe upload import membutuhkannya)
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y qemu-utils
       - name: go test
         run: go test ./...
       - uses: actions/setup-node@v4
