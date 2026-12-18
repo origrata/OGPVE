@@ -377,6 +377,9 @@ func TestCreateVMFromImportedSource(t *testing.T) {
 	if info, err := os.Stat(diskDir(d2.VM.VMID, "disk-virtio0.qcow2")); err != nil || info.Size() != int64(len(qcowBytes)) {
 		t.Fatalf("salinan disk qcow2: err=%v size=%v", err, info.Size())
 	}
+	if copied, err := os.ReadFile(diskDir(d2.VM.VMID, "disk-virtio0.qcow2")); err != nil || !bytes.Equal(copied, qcowBytes) {
+		t.Fatalf("isi salinan qcow2 tidak identik dengan master (err=%v)", err)
+	}
 
 	d3 := mkVM("vm-imp-dua", masterRawID)
 	if rec = doJSON(t, h, cookie, http.MethodDelete, "/api/v1/vms/"+itoa64(int64(d1.VM.VMID)), ""); rec.Code != http.StatusOK {
@@ -459,6 +462,115 @@ func TestImportSourceValidation(t *testing.T) {
 			`"nics":[{"bridge":"vmbr0"}]}`)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("source_file_id hantu -> %d, harap 400", rec.Code)
+	}
+}
+
+func TestImportProbeRejectsMismatchedAndBrokenImages(t *testing.T) {
+	h := testServer(t, "http://127.0.0.1:9")
+	cookie := loginCookie(t, h, "admin", "benar")
+	storagePath := filepath.Join(t.TempDir(), "pool")
+	rec := doJSON(t, h, cookie, http.MethodPost, "/api/v1/storages",
+		`{"name":"local","type":"dir","path":"`+storagePath+`"}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("buat storage -> %d %s", rec.Code, rec.Body.String())
+	}
+	var st db.Storage
+	if err := json.Unmarshal(rec.Body.Bytes(), &st); err != nil {
+		t.Fatal(err)
+	}
+	tryUpload := func(filename string, content []byte) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost,
+			"/api/v1/storages/"+itoa64(st.ID)+"/upload?filename="+filename+"&kind=import",
+			bytes.NewReader(content))
+		req.AddCookie(cookie)
+		r := httptest.NewRecorder()
+		h.ServeHTTP(r, req)
+		return r
+	}
+	reject := func(filename string, content []byte) {
+		t.Helper()
+		rec := tryUpload(filename, content)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("upload %s -> %d, harap 400 (%s)", filename, rec.Code, rec.Body.String())
+		}
+		if _, err := os.Stat(filepath.Join(storagePath, "import", filename)); !os.IsNotExist(err) {
+			t.Fatalf("berkas %s yang ditolak masih tersimpan", filename)
+		}
+	}
+
+	junk := make([]byte, 2<<20)
+	for i := range junk {
+		junk[i] = byte('a' + i%26)
+	}
+	reject("rusak.qcow2", junk)
+	reject("mentah.qcow2", make([]byte, 2<<20))
+
+	validPath := filepath.Join(t.TempDir(), "valid.qcow2")
+	if err := vmimg.Create(validPath, "qcow2", 1); err != nil {
+		t.Fatal(err)
+	}
+	validBytes, err := os.ReadFile(validPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(validBytes) > 100<<10 {
+		reject("terpotong.img", validBytes[:100<<10])
+	}
+	basePath := filepath.Join(t.TempDir(), "base.qcow2")
+	overPath := filepath.Join(t.TempDir(), "overlay.qcow2")
+	if out, err := exec.Command("qemu-img", "create", "-f", "qcow2", basePath, "8M").CombinedOutput(); err != nil {
+		t.Fatalf("qemu-img create base: %v %s", err, out)
+	}
+	if out, err := exec.Command("qemu-img", "create", "-f", "qcow2", "-b", basePath, "-F", "qcow2", overPath, "8M").CombinedOutput(); err != nil {
+		t.Fatalf("qemu-img create overlay: %v %s", err, out)
+	}
+	overBytes, err := os.ReadFile(overPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reject("rantai.qcow2", overBytes)
+}
+
+func TestDeleteContentISOInUse(t *testing.T) {
+	h := testServer(t, "http://127.0.0.1:9")
+	cookie := loginCookie(t, h, "admin", "benar")
+	storagePath := filepath.Join(t.TempDir(), "pool")
+	rec := doJSON(t, h, cookie, http.MethodPost, "/api/v1/storages",
+		`{"name":"local","type":"dir","path":"`+storagePath+`"}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("buat storage -> %d %s", rec.Code, rec.Body.String())
+	}
+	var st db.Storage
+	if err := json.Unmarshal(rec.Body.Bytes(), &st); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost,
+		"/api/v1/storages/"+itoa64(st.ID)+"/upload?filename=uji.iso&kind=iso", strings.NewReader("ISI-ISO-INTI-PALSU"))
+	req.AddCookie(cookie)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("upload iso -> %d %s", rec.Code, rec.Body.String())
+	}
+	var isoF db.StorageFile
+	if err := json.Unmarshal(rec.Body.Bytes(), &isoF); err != nil {
+		t.Fatal(err)
+	}
+	rec = doJSON(t, h, cookie, http.MethodPost, "/api/v1/vms",
+		`{"name":"vm-dengan-iso","cores":1,"memory_mb":512,"bios":"seabios","boot_order":"cdrom;disk",`+
+			`"disks":[{"storage_id":`+itoa64(st.ID)+`,"bus":"virtio","size_gb":1,"format":"raw"},`+
+			`{"storage_id":`+itoa64(st.ID)+`,"bus":"ide","readonly":true,"source_file_id":`+itoa64(isoF.ID)+`}],`+
+			`"nics":[{"bridge":"vmbr0"}]}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create VM dengan CD-ROM -> %d %s", rec.Code, rec.Body.String())
+	}
+	rec = doJSON(t, h, cookie, http.MethodDelete,
+		"/api/v1/storages/"+itoa64(st.ID)+"/content/"+itoa64(isoF.ID), "")
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("hapus ISO yang masih dipakai -> %d, harap 409 (%s)", rec.Code, rec.Body.String())
+	}
+	if _, err := os.Stat(filepath.Join(storagePath, "iso", "uji.iso")); err != nil {
+		t.Fatal("berkas ISO terhapus padahal masih dipakai VM")
 	}
 }
 

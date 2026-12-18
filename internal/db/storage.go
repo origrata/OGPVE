@@ -155,14 +155,38 @@ func (s *Store) GetStorageFile(ctx context.Context, id int64) (StorageFile, erro
 		`SELECT `+storageFileColumns+` FROM storage_files WHERE id = ?`, id))
 }
 
+// ErrStorageFileInUse menandai berkas konten yang masih dirujuk disk VM
+// sebagai media langsung (ISO CD-ROM), sehingga tidak boleh dihapus.
+var ErrStorageFileInUse = errors.New("berkas konten masih dipakai disk VM")
+
 // DeleteStorageFile menghapus baris konten (pemanggil menghapus berkasnya).
+// Master import hanya provenans bagi salinan disk VM: putuskan tautannya.
+// ISO yang masih tertaut sebagai CD-ROM disk ditolak (ErrStorageFileInUse).
 func (s *Store) DeleteStorageFile(ctx context.Context, id int64) error {
-	// Disk VM hasil salinan hanya menautkan master sebagai provenans; putuskan
-	// tautan itu dulu supaya FK tidak menolak penghapusan master. Salinan VM
-	// independen dan tidak terpengaruh.
-	if _, err := s.DB.ExecContext(ctx, `UPDATE vm_disks SET source_file_id = NULL WHERE source_file_id = ?`, id); err != nil {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
 		return err
 	}
-	_, err := s.DB.ExecContext(ctx, `DELETE FROM storage_files WHERE id = ?`, id)
-	return err
+	defer tx.Rollback()
+	var kind string
+	if err := tx.QueryRowContext(ctx, `SELECT kind FROM storage_files WHERE id = ?`, id).Scan(&kind); err != nil {
+		return err
+	}
+	if kind == "iso" {
+		var refs int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM vm_disks WHERE source_file_id = ?`, id).Scan(&refs); err != nil {
+			return err
+		}
+		if refs > 0 {
+			return ErrStorageFileInUse
+		}
+	} else {
+		if _, err := tx.ExecContext(ctx, `UPDATE vm_disks SET source_file_id = NULL WHERE source_file_id = ?`, id); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM storage_files WHERE id = ?`, id); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

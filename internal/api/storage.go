@@ -163,24 +163,67 @@ func kindDir(kind string) string {
 }
 
 // probeDiskImage memverifikasi berkas upload benar-benar disk image:
-// qemu-img info harus sukses dan ukuran virtualnya >= 1 MiB. Berkas teks/acak
-// berekstensi .img/.raw tertangkap batas ukuran ini karena raw disk tidak
-// punya header yang bisa dibedakan dari isi sembarang.
-func probeDiskImage(path string) error {
-	out, err := exec.Command("qemu-img", "info", "--output=json", path).Output()
+// format yang diprobe harus sama dengan yang diharapkan dari magic/ekstensi
+// (meniru detectImportFormat), tanpa backing file, qcow2 harus lolos
+// `qemu-img check`, dan ukuran virtual >= 1 MiB. Keterbatasan yang diterima:
+// raw (.img/.raw) tidak punya magic, jadi berkas sampah >= 1 MiB tetap lolos
+// sebagai raw — batas ukuran hanya menangkap sampah kecil.
+func probeDiskImage(path, filename string) error {
+	expected, err := expectedImportFormat(path, filename)
+	if err != nil {
+		return err
+	}
+	out, err := exec.Command("qemu-img", "info", "--output=json", "-f", expected, path).Output()
 	if err != nil {
 		return err
 	}
 	var info struct {
-		VirtualSize int64 `json:"virtual-size"`
+		Format          string `json:"format"`
+		VirtualSize     int64  `json:"virtual-size"`
+		BackingFilename string `json:"backing-filename"`
 	}
 	if err := json.Unmarshal(out, &info); err != nil {
 		return err
 	}
+	if info.Format != expected {
+		return fmt.Errorf("format terbaca %q, diharapkan %q", info.Format, expected)
+	}
+	if info.BackingFilename != "" {
+		return fmt.Errorf("citra rantai dengan backing file %q tidak didukung", info.BackingFilename)
+	}
 	if info.VirtualSize < 1<<20 {
 		return fmt.Errorf("ukuran virtual %d byte di bawah 1 MiB", info.VirtualSize)
 	}
+	if expected == "qcow2" {
+		if err := exec.Command("qemu-img", "check", path).Run(); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+// expectedImportFormat menentukan format yang diharapkan dari isi + nama
+// berkas, mengikuti detectImportFormat: magic qcow2 menang atas ekstensi.
+func expectedImportFormat(path, filename string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	magic := make([]byte, 4)
+	if _, err := f.Read(magic); err == nil && string(magic) == "QFI\xfb" {
+		return "qcow2", nil
+	}
+	switch strings.ToLower(filepath.Ext(filename)) {
+	case ".qcow2":
+		return "qcow2", nil
+	case ".raw", ".img":
+		return "raw", nil
+	case ".vmdk":
+		return "vmdk", nil
+	default:
+		return "", errors.New("format berkas import tidak didukung: " + filename)
+	}
 }
 
 // handleUploadContent: POST /api/v1/storages/{id}/upload?filename=x.iso&kind=iso
@@ -264,10 +307,13 @@ func (s *Server) handleUploadContent(w http.ResponseWriter, r *http.Request) {
 	}
 	if kind == "import" {
 		// Berkas .img/.raw bisa saja bukan disk image (mis. teks yang ganti nama);
-		// probe sebelum rename supaya VM tidak lahir dari disk sampah. Raw disk
-		// tidak punya header, jadi pembedanya ukuran virtual (>= 1 MiB).
-		if err := probeDiskImage(tmpPath); err != nil {
+		// probe sebelum rename supaya VM tidak lahir dari disk sampah.
+		if err := probeDiskImage(tmpPath, filename); err != nil {
 			cleanupTmp()
+			if errors.Is(err, exec.ErrNotFound) {
+				writeError(w, http.StatusInternalServerError, "internal", "qemu-img tidak tersedia di server")
+				return
+			}
 			s.logger.Warn("upload import ditolak probe", "error", err, "filename", filename)
 			writeError(w, http.StatusBadRequest, "bad_request", "berkas import bukan disk image: "+filename)
 			return
@@ -334,6 +380,10 @@ func (s *Server) handleDeleteContent(w http.ResponseWriter, r *http.Request) {
 	}
 	full := filepath.Join(st.Path, kindDir(file.Kind), filepath.Base(file.Filename))
 	if err := s.db.DeleteStorageFile(r.Context(), fileID); err != nil {
+		if errors.Is(err, db.ErrStorageFileInUse) {
+			writeError(w, http.StatusConflict, "in_use", "berkas masih dipakai disk VM")
+			return
+		}
 		writeError(w, http.StatusInternalServerError, "internal", "gagal menghapus konten")
 		return
 	}
