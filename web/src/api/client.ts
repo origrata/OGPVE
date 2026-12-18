@@ -602,7 +602,14 @@ export interface VMCreateInput {
   bios: string
   boot_order: string
   machine_type?: string
-  disks: { storage_id: number; bus: string; size_gb: number; format: string }[]
+  disks: {
+    storage_id: number
+    bus: string
+    size_gb: number
+    format: string
+    readonly?: boolean
+    source_file_id?: number
+  }[]
   nics: { bridge: string }[]
   cloudinit?: { user: string; sshkeys: string; ipconfig: string; nameserver: string; packages: string }
   firewall_enabled?: boolean

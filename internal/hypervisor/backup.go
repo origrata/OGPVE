@@ -25,7 +25,9 @@ type backupDiskMeta struct {
 	Position int    `json:"position"`
 	SizeGB   int    `json:"size_gb"`
 	Format   string `json:"format"` // format tujuan restore (asli VM sumber)
-	File     string `json:"file"`   // nama berkas di dalam arsip (selalu .qcow2)
+	File     string `json:"file"`   // nama berkas di dalam arsip (selalu .qcow2); kosong khusus CD-ROM
+	ISOName  string `json:"iso_name,omitempty"` // nama berkas ISO untuk CD-ROM (dirujuk, tidak diarsipkan)
+	Readonly bool   `json:"readonly,omitempty"`
 }
 
 type backupMetadata struct {
@@ -115,6 +117,15 @@ func (m *Manager) handleBackup(tc *task.Context) error {
 	}
 	var totalSize int64
 	for i, d := range detail.Disks {
+		if d.Readonly && d.Bus == "ide" {
+			// CD-ROM adalah referensi ISO bersama di storage, bukan data VM.
+			meta.Disks = append(meta.Disks, backupDiskMeta{
+				Bus: d.Bus, Position: d.Position, SizeGB: 1, Format: "raw", ISOName: d.Filename, Readonly: true,
+			})
+			tc.Log("CD-ROM %s tidak diarsipkan (referensi ISO di storage)", d.Filename)
+			tc.Progress(10 + (i+1)*80/max(len(detail.Disks), 1))
+			continue
+		}
 		archivedName := fmt.Sprintf("disk-%s%d.qcow2", d.Bus, d.Position)
 		destPath := filepath.Join(dir, archivedName)
 		if err := vmimg.Convert(srcPaths[d.ID], destPath, d.Format, "qcow2"); err != nil {
@@ -237,9 +248,14 @@ func (m *Manager) handleRestore(tc *task.Context) error {
 		NICs: meta.NICs, CloudInit: meta.CloudInit,
 	}
 	for _, d := range meta.Disks {
-		newVM.Disks = append(newVM.Disks, db.NewDisk{
-			StorageID: targetStorageID, Bus: d.Bus, SizeGB: d.SizeGB, Format: d.Format,
-		})
+		nd := db.NewDisk{StorageID: targetStorageID, Bus: d.Bus, SizeGB: d.SizeGB, Format: d.Format}
+		if d.ISOName != "" {
+			nd.Readonly = true
+			nd.Format = "raw"
+			nd.SizeGB = 1
+			nd.Filename = d.ISOName
+		}
+		newVM.Disks = append(newVM.Disks, nd)
 	}
 	detail, err := m.Store.CreateVM(ctx, newVM)
 	if err != nil {
@@ -255,6 +271,11 @@ func (m *Manager) handleRestore(tc *task.Context) error {
 	made := []string{}
 	for i, dst := range detail.Disks {
 		srcMeta := meta.Disks[i]
+		if srcMeta.ISOName != "" {
+			tc.LogLevel("warn", "CD-ROM %s dirujuk ulang; pastikan berkas ISO ada di folder iso/ storage tujuan", srcMeta.ISOName)
+			tc.Progress(10 + (i+1)*85/max(len(detail.Disks), 1))
+			continue
+		}
 		srcPath := filepath.Join(backupDir(srcStorage.Path, backup.VMID, backup.ID), srcMeta.File)
 		if err := vmimg.Convert(srcPath, dstPaths[dst.ID], "qcow2", dst.Format); err != nil {
 			for _, madePath := range made {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { h, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { h, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import * as echarts from 'echarts'
 import { useRouter } from 'vue-router'
 import {
@@ -28,7 +28,7 @@ import {
 import Swal from 'sweetalert2'
 import AppLayout from '../layouts/AppLayout.vue'
 import AppIcon from '../components/AppIcon.vue'
-import { api, type Backup, type BackupSchedule, type FirewallRule, type MetricPoint, type Storage, type VM, type VMDetail, type VMSnapshot } from '../api/client'
+import { api, type Backup, type BackupSchedule, type FirewallRule, type MetricPoint, type Storage, type StorageFile, type VM, type VMCreateInput, type VMDetail, type VMSnapshot } from '../api/client'
 
 const dialog = useDialog()
 const message = useMessage()
@@ -81,6 +81,7 @@ const form = reactive({
   storage_id: null as number | null,
   disk_size_gb: 10,
   disk_format: 'qcow2',
+  install_iso_id: null as number | null,
   bridge: 'vmbr0',
   packages: 'qemu-guest-agent',
   firewall_enabled: false,
@@ -95,6 +96,32 @@ const formatOptions = [
   { label: 'raw', value: 'raw' },
 ]
 const storageOptions = () => storages.value.map((s) => ({ label: `${s.name} (${s.path})`, value: s.id }))
+
+// Pilihan ISO instalasi: berkas kind=iso pada storage terpilih (tab Disk modal).
+const isoFiles = ref<StorageFile[]>([])
+const isoOptions = () =>
+  isoFiles.value.map((f) => ({ label: `${f.filename} (${fmtSize(f.size_bytes)})`, value: f.id }))
+
+async function loadIsoFiles(storageId: number | null) {
+  form.install_iso_id = null
+  if (storageId == null) {
+    isoFiles.value = []
+    return
+  }
+  try {
+    const { files } = await api.listContent(storageId)
+    isoFiles.value = files.filter((f) => f.kind === 'iso')
+  } catch {
+    isoFiles.value = []
+  }
+}
+
+watch(
+  () => form.storage_id,
+  (id) => {
+    void loadIsoFiles(id)
+  },
+)
 
 // Status semantik: running=hijau, paused=amber, stopped=netral, transisi=info.
 function vmStatusType(status: string): 'success' | 'warning' | 'info' | 'default' {
@@ -720,13 +747,32 @@ async function createVM() {
   creating.value = true
   error.value = ''
   try {
+    const disks: VMCreateInput['disks'] = [
+      { storage_id: form.storage_id, bus: 'virtio', size_gb: form.disk_size_gb, format: form.disk_format },
+    ]
+    let bootOrder = 'disk'
+    if (form.install_iso_id != null) {
+      const iso = isoFiles.value.find((f) => f.id === form.install_iso_id)
+      if (iso) {
+        // CD-ROM instalasi: ISO terunggah ditautkan readonly di ide2, boot dari CD dulu.
+        disks.push({
+          storage_id: iso.storage_id,
+          bus: 'ide',
+          size_gb: 1,
+          format: 'raw',
+          readonly: true,
+          source_file_id: iso.id,
+        })
+        bootOrder = 'cdrom;disk'
+      }
+    }
     const detail = await api.createVM({
       name: form.name.trim(),
       cores: form.cores,
       memory_mb: form.memory_mb,
       bios: form.bios,
-      boot_order: 'disk',
-      disks: [{ storage_id: form.storage_id, bus: 'virtio', size_gb: form.disk_size_gb, format: form.disk_format }],
+      boot_order: bootOrder,
+      disks,
       nics: [{ bridge: form.bridge || 'vmbr0' }],
       cloudinit: form.packages.trim()
         ? { user: '', sshkeys: '', ipconfig: '', nameserver: '', packages: form.packages.split(/[\n,]/).map((s) => s.trim()).filter(Boolean).join('\n') }
@@ -863,6 +909,14 @@ onMounted(() => void loadAll())
               <n-form-item label="Storage disk" class="span-2">
                 <n-select v-model:value="form.storage_id" :options="storageOptions()" />
               </n-form-item>
+              <n-form-item label="ISO instalasi (opsional)" class="span-2">
+                <n-select
+                  v-model:value="form.install_iso_id"
+                  :options="isoOptions()"
+                  clearable
+                  placeholder="Tidak ada ISO, disk kosong"
+                />
+              </n-form-item>
               <n-form-item label="Ukuran disk (GB)">
                 <n-input-number v-model:value="form.disk_size_gb" :min="1" style="width: 100%" />
               </n-form-item>
@@ -870,7 +924,7 @@ onMounted(() => void loadAll())
                 <n-select v-model:value="form.disk_format" :options="formatOptions" />
               </n-form-item>
             </div>
-            <p class="vm-form-note">Disk dibuat sebagai berkas di storage terpilih. Menambah disk atau NIC lain tersedia lewat API per-VM.</p>
+            <p class="vm-form-note">Disk dibuat sebagai berkas di storage terpilih. Pilih ISO bila ingin boot installer langsung dari CD-ROM (boot order otomatis CD-ROM lalu disk); ISO diambil dari halaman Storage. Menambah disk atau NIC lain tersedia lewat API per-VM.</p>
           </n-tab-pane>
 
           <n-tab-pane name="jaringan" tab="Jaringan &amp; Cloud-Init">
@@ -967,7 +1021,7 @@ onMounted(() => void loadAll())
         <n-descriptions-item label="CPU / RAM">{{ selected.vm.cores }} core · {{ selected.vm.memory_mb }} MB</n-descriptions-item>
         <n-descriptions-item label="Machine / BIOS">{{ selected.vm.machine_type }} / {{ selected.vm.bios }}</n-descriptions-item>
         <n-descriptions-item label="Boot">{{ selected.vm.boot_order }}</n-descriptions-item>
-        <n-descriptions-item label="Disk">{{ selected.disks.map((d) => `${d.bus}${d.position} ${d.size_gb}G ${d.format}`).join(', ') || '-' }}</n-descriptions-item>
+        <n-descriptions-item label="Disk">{{ selected.disks.map((d) => (d.bus === 'ide' && d.readonly ? `CD-ROM ${d.filename}` : `${d.bus}${d.position} ${d.size_gb}G ${d.format}`)).join(', ') || '-' }}</n-descriptions-item>
         <n-descriptions-item label="NIC">{{ selected.nics.map((n) => `${n.bridge}`).join(', ') || '-' }}</n-descriptions-item>
         <n-descriptions-item label="Jenis">{{ selected.vm.template ? 'Template (tidak bisa di-start; clone untuk menjalankannya)' : 'VM biasa' }}</n-descriptions-item>
         <n-descriptions-item label="IP guest">{{ guestIPs() }}</n-descriptions-item>

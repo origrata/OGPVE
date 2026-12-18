@@ -28,6 +28,16 @@ func DiskPath(storagePath string, vmid int, filename string) string {
 	return filepath.Join(storagePath, "images", strconv.Itoa(vmid), filepath.Base(filename))
 }
 
+// DiskPathForDisk adalah path runtime satu disk: CD-ROM (ide readonly) berada
+// di folder iso/ storage pemiliknya (berkas dipakai bersama, tidak disalin);
+// disk data biasa di images/<vmid>/.
+func DiskPathForDisk(storagePath string, vmid int, d db.VMDisk) string {
+	if d.Readonly && d.Bus == "ide" {
+		return filepath.Join(storagePath, "iso", filepath.Base(d.Filename))
+	}
+	return DiskPath(storagePath, vmid, d.Filename)
+}
+
 // Build mengubah detail VM menjadi qemu.Config. storages memetakan storage_id -> Storage.
 func Build(detail db.VMDetail, storages map[int64]db.Storage, opts Options) (qemu.Config, error) {
 	cfg := qemu.Config{
@@ -44,7 +54,7 @@ func Build(detail db.VMDetail, storages map[int64]db.Storage, opts Options) (qem
 			return qemu.Config{}, fmt.Errorf("storage untuk disk %d tidak ditemukan", d.ID)
 		}
 		cfg.Disks = append(cfg.Disks, qemu.Disk{
-			Bus: d.Bus, Position: d.Position, Path: DiskPath(st.Path, detail.VM.VMID, d.Filename),
+			Bus: d.Bus, Position: d.Position, Path: DiskPathForDisk(st.Path, detail.VM.VMID, d),
 			Format: d.Format, Cache: d.Cache, Readonly: d.Readonly,
 		})
 	}

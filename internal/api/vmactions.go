@@ -64,6 +64,24 @@ func (s *Server) resolveSourceDisks(w http.ResponseWriter, r *http.Request, disk
 		if srcID <= 0 {
 			continue
 		}
+		// Disk CD-ROM ISO: bus ide + readonly menunjuk berkas ISO terunggah;
+		// ditautkan langsung (tidak disalin), storage mengikuti pemilik ISO.
+		if disks[i].Readonly && disks[i].Bus == "ide" {
+			file, err := s.db.GetStorageFile(r.Context(), srcID)
+			if err != nil {
+				writeError(w, http.StatusBadRequest, "bad_request", "source_file_id tidak ditemukan: "+strconv.FormatInt(srcID, 10))
+				return false
+			}
+			if file.Kind != "iso" {
+				writeError(w, http.StatusBadRequest, "bad_request", "disk CD-ROM harus menunjuk berkas kind=iso")
+				return false
+			}
+			disks[i].Filename = file.Filename
+			disks[i].Format = "raw"
+			disks[i].SizeGB = 1
+			disks[i].StorageID = file.StorageID
+			continue
+		}
 		file, err := s.db.GetStorageFile(r.Context(), srcID)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, "bad_request", "source_file_id tidak ditemukan: "+strconv.FormatInt(srcID, 10))
@@ -138,6 +156,9 @@ func importFormat(filename string) (string, error) {
 
 // createOneDiskFile membuat berkas satu disk (salinan import atau kosong baru).
 func (s *Server) createOneDiskFile(r *http.Request, vmid int, d db.VMDisk, destStoragePath string) error {
+	if d.Readonly && d.Bus == "ide" {
+		return nil // CD-ROM: berkas ISO sudah ada di folder iso/ storage pemiliknya
+	}
 	dest := diskPathFor(destStoragePath, vmid, d.Filename)
 	if d.SourceFileID != nil && *d.SourceFileID > 0 {
 		file, err := s.db.GetStorageFile(r.Context(), *d.SourceFileID)

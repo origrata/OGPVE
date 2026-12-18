@@ -533,7 +533,7 @@ func (m *Manager) diskPaths(ctx context.Context, detail db.VMDetail) (map[int64]
 			}
 			storages[d.StorageID] = st
 		}
-		paths[d.ID] = vmplan.DiskPath(st.Path, detail.VM.VMID, d.Filename)
+		paths[d.ID] = vmplan.DiskPathForDisk(st.Path, detail.VM.VMID, d)
 	}
 	return paths, storages, nil
 }
@@ -560,6 +560,9 @@ func (m *Manager) handleSnapshotCreate(tc *task.Context) error {
 		return fmt.Errorf("VM %d tidak ditemukan: %w", p.VMID, err)
 	}
 	for _, d := range detail.Disks {
+		if d.Readonly && d.Bus == "ide" {
+			continue // CD-ROM ISO tidak ikut snapshot
+		}
 		if d.Format != "qcow2" {
 			return fmt.Errorf("snapshot hanya mendukung disk qcow2; disk %s berformat %s", d.Filename, d.Format)
 		}
@@ -602,6 +605,9 @@ func (m *Manager) handleSnapshotCreate(tc *task.Context) error {
 		madeLive := []string{}
 		var snapErr error
 		for i, d := range detail.Disks {
+			if d.Readonly && d.Bus == "ide" {
+				continue // CD-ROM ISO tidak punya blockdev yang perlu snapshot
+			}
 			deviceID := fmt.Sprintf("drive-%s%d", d.Bus, d.Position)
 			if _, err := client.Execute(sctx, "blockdev-snapshot-internal-sync", map[string]any{
 				"device": deviceID, "name": p.Name,
@@ -639,6 +645,9 @@ func (m *Manager) handleSnapshotCreate(tc *task.Context) error {
 	tc.Log("snapshot %q pada VM %d (%d disk qcow2)", p.Name, p.VMID, len(detail.Disks))
 	made := []db.VMDisk{}
 	for i, d := range detail.Disks {
+		if d.Readonly && d.Bus == "ide" {
+			continue
+		}
 		if err := vmimg.SnapshotCreate(paths[d.ID], p.Name); err != nil {
 			for _, done := range made {
 				_ = vmimg.SnapshotDelete(paths[done.ID], p.Name)
@@ -675,6 +684,9 @@ func (m *Manager) handleSnapshotRollback(tc *task.Context) error {
 		return err
 	}
 	for i, d := range detail.Disks {
+		if d.Readonly && d.Bus == "ide" {
+			continue
+		}
 		if err := vmimg.SnapshotApply(paths[d.ID], p.Name); err != nil {
 			return fmt.Errorf("rollback disk %s gagal: %w", d.Filename, err)
 		}
@@ -706,6 +718,9 @@ func (m *Manager) handleSnapshotDelete(tc *task.Context) error {
 		return err
 	}
 	for i, d := range detail.Disks {
+		if d.Readonly && d.Bus == "ide" {
+			continue
+		}
 		if err := vmimg.SnapshotDelete(paths[d.ID], p.Name); err != nil {
 			return fmt.Errorf("hapus snapshot pada disk %s gagal: %w", d.Filename, err)
 		}

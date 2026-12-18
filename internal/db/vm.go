@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"path"
 )
 
 // VM adalah definisi satu mesin virtual (desired state; status aktual diverifikasi M5).
@@ -69,14 +70,18 @@ type VMDetail struct {
 	CloudInit *VMCloudInit `json:"cloudinit,omitempty"`
 }
 
-// NewDisk adalah input disk baru; Position dan Filename dihitung DB (per bus).
+// NewDisk adalah input disk baru; Position dihitung DB (per bus).
+// Filename kosong = dihitung DB (disk-<bus><pos>.<format>); terisi hanya untuk
+// CD-ROM ISO (bus ide + readonly) yang menunjuk berkas ISO terunggah.
 // SourceFileID>0 berarti salin isi berkas import tersebut sebagai isi disk awal
-// (ukuran pada berkas sumber yang dipakai; SizeGB diabaikan untuk salinan).
+// (ukuran pada berkas sumber yang dipakai; SizeGB diabaikan untuk salinan) —
+// khusus disk CD-ROM ISO, berkas sumber ditautkan langsung tanpa disalin.
 type NewDisk struct {
 	StorageID    int64  `json:"storage_id"`
 	Bus          string `json:"bus"`
 	SizeGB       int    `json:"size_gb"`
 	Format       string `json:"format"`
+	Filename     string `json:"filename,omitempty"`
 	Cache        string `json:"cache,omitempty"`
 	Readonly     bool   `json:"readonly,omitempty"`
 	SourceFileID int64  `json:"source_file_id,omitempty"`
@@ -178,6 +183,10 @@ func (s *Store) CreateVM(ctx context.Context, in NewVM) (VMDetail, error) {
 		}
 		pos := posByBus[bus]
 		posByBus[bus] = pos + 1
+		filename := diskFilename(bus, pos, format)
+		if d.Filename != "" {
+			filename = path.Base(d.Filename)
+		}
 		var srcID any
 		if d.SourceFileID > 0 {
 			srcID = d.SourceFileID
@@ -185,7 +194,7 @@ func (s *Store) CreateVM(ctx context.Context, in NewVM) (VMDetail, error) {
 		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO vm_disks(vm_id, storage_id, bus, position, size_gb, format, filename, cache, readonly, source_file_id)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			vmInternalID, d.StorageID, bus, pos, d.SizeGB, format, diskFilename(bus, pos, format), cache, boolToInt(d.Readonly), srcID); err != nil {
+			vmInternalID, d.StorageID, bus, pos, d.SizeGB, format, filename, cache, boolToInt(d.Readonly), srcID); err != nil {
 			return VMDetail{}, err
 		}
 	}

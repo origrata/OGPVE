@@ -270,6 +270,11 @@ func diskArgs(d Disk) (drive []string, device []string, err error) {
 		return []string{"-drive", driveOpt},
 			[]string{"-device", fmt.Sprintf("scsi-hd,drive=%s,bus=scsi0.0", driveID(bus, d.Position))}, nil
 	case "ide":
+		if d.Readonly {
+			// CD-ROM instalasi: media cdrom readonly (indeks 2 = ide2/CD pertama).
+			return []string{"-drive", fmt.Sprintf("if=ide,index=%d,media=cdrom,readonly=on,format=raw,file=%s", d.Position, d.Path)},
+				nil, nil
+		}
 		return []string{"-drive", fmt.Sprintf("if=ide,index=%d,media=disk,format=%s,file=%s", d.Position, format, d.Path)},
 			nil, nil
 	default:
