@@ -85,7 +85,32 @@ const form = reactive({
   bridge: 'vmbr0',
   packages: 'qemu-guest-agent',
   firewall_enabled: false,
+  ci_user: '',
+  ci_password: '',
+  ci_sshkeys: '',
+  ci_net_mode: 'dhcp' as 'dhcp' | 'static',
+  ci_ip: '',
+  ci_gw: '',
+  ci_dns_servers: '',
+  ci_dns_domain: '',
 })
+
+const netModeOptions = [
+  { label: 'DHCP', value: 'dhcp' },
+  { label: 'Statis', value: 'static' },
+]
+
+function resetCloudInitForm() {
+  form.ci_user = ''
+  form.ci_password = ''
+  form.ci_sshkeys = ''
+  form.ci_net_mode = 'dhcp'
+  form.ci_ip = ''
+  form.ci_gw = ''
+  form.ci_dns_servers = ''
+  form.ci_dns_domain = ''
+  form.packages = 'qemu-guest-agent'
+}
 
 const biosOptions = [
   { label: 'SeaBIOS', value: 'seabios' },
@@ -732,6 +757,32 @@ const snapshotColumns: DataTableColumns<VMSnapshot> = [
   },
 ]
 
+function buildCloudInit(): VMCreateInput['cloudinit'] {
+  const ipconfig =
+    form.ci_net_mode === 'static'
+      ? `ip=${form.ci_ip.trim()}${form.ci_gw.trim() ? `,gw=${form.ci_gw.trim()}` : ''}`
+      : 'dhcp'
+  const packagesJoined = form.packages.split(/[\n,]/).map((s) => s.trim()).filter(Boolean).join('\n')
+  const anyFilled =
+    form.ci_user.trim() ||
+    form.ci_password ||
+    form.ci_sshkeys.trim() ||
+    form.ci_net_mode === 'static' ||
+    form.ci_dns_servers.trim() ||
+    form.ci_dns_domain.trim() ||
+    packagesJoined
+  if (!anyFilled) return undefined
+  return {
+    user: form.ci_user.trim(),
+    password: form.ci_password,
+    sshkeys: form.ci_sshkeys.trim(),
+    ipconfig,
+    nameserver: form.ci_dns_servers.trim(),
+    dns_domain: form.ci_dns_domain.trim(),
+    packages: packagesJoined,
+  }
+}
+
 async function createVM() {
   if (!form.name.trim() || creating.value) return
   if (form.storage_id == null) {
@@ -740,6 +791,26 @@ async function createVM() {
       icon: 'error',
       title: 'Storage belum dipilih',
       text: 'Pilih storage untuk disk pertama di tab Disk.',
+      confirmButtonText: 'Mengerti',
+    })
+    return
+  }
+  if (form.ci_net_mode === 'static' && !form.ci_ip.includes('/')) {
+    await Swal.fire({
+      ...swalDark,
+      icon: 'error',
+      title: 'IP statis belum lengkap',
+      text: 'Isi IP dan prefix pada tab Jaringan & Cloud-Init, misalnya 10.0.0.5/24.',
+      confirmButtonText: 'Mengerti',
+    })
+    return
+  }
+  if (form.ci_password && !form.ci_user.trim()) {
+    await Swal.fire({
+      ...swalDark,
+      icon: 'error',
+      title: 'User cloud-init wajib diisi',
+      text: 'Kata sandi dipasang pada user cloud-init. Isi user terlebih dahulu pada tab Jaringan & Cloud-Init.',
       confirmButtonText: 'Mengerti',
     })
     return
@@ -774,13 +845,12 @@ async function createVM() {
       boot_order: bootOrder,
       disks,
       nics: [{ bridge: form.bridge || 'vmbr0' }],
-      cloudinit: form.packages.trim()
-        ? { user: '', sshkeys: '', ipconfig: '', nameserver: '', packages: form.packages.split(/[\n,]/).map((s) => s.trim()).filter(Boolean).join('\n') }
-        : undefined,
+      cloudinit: buildCloudInit(),
       firewall_enabled: form.firewall_enabled,
     })
     showCreateModal.value = false
     form.name = ''
+    resetCloudInitForm()
     selected.value = detail
     const preview = await api.qemuArgs(detail.vm.vmid)
     qemuCommand.value = preview.command
@@ -929,14 +999,58 @@ onMounted(() => void loadAll())
 
           <n-tab-pane name="jaringan" tab="Jaringan &amp; Cloud-Init">
             <div class="vm-form-grid">
+              <n-form-item label="User cloud-init" class="span-2">
+                <n-input v-model:value="form.ci_user" placeholder="ubuntu" />
+              </n-form-item>
+              <n-form-item label="Kata sandi" class="span-2">
+                <n-input
+                  v-model:value="form.ci_password"
+                  type="password"
+                  show-password-on="click"
+                  placeholder="Kosongkan bila tanpa sandi"
+                />
+              </n-form-item>
+              <p class="vm-form-note span-2">
+                Kata sandi disimpan di database dan disuntikkan ke cloud-init saat VM pertama boot.
+              </p>
+              <n-form-item label="Kunci publik SSH" class="span-2">
+                <n-input
+                  v-model:value="form.ci_sshkeys"
+                  type="textarea"
+                  :rows="3"
+                  placeholder="ssh-ed25519 AAAA... (satu kunci per baris)"
+                />
+              </n-form-item>
               <n-form-item label="Bridge">
                 <n-input v-model:value="form.bridge" placeholder="vmbr0" />
               </n-form-item>
               <n-form-item label="Firewall">
                 <n-switch v-model:value="form.firewall_enabled" />
               </n-form-item>
-              <n-form-item label="Paket cloud-init (pisah koma)" class="span-2">
-                <n-input v-model:value="form.packages" placeholder="qemu-guest-agent" />
+              <n-form-item label="Mode jaringan">
+                <n-select v-model:value="form.ci_net_mode" :options="netModeOptions" />
+              </n-form-item>
+              <template v-if="form.ci_net_mode === 'static'">
+                <n-form-item label="IP + prefix">
+                  <n-input v-model:value="form.ci_ip" placeholder="10.0.0.5/24" />
+                </n-form-item>
+                <n-form-item label="Gateway">
+                  <n-input v-model:value="form.ci_gw" placeholder="10.0.0.1" />
+                </n-form-item>
+              </template>
+              <n-form-item label="Server DNS" class="span-2">
+                <n-input v-model:value="form.ci_dns_servers" placeholder="1.1.1.1, 8.8.8.8" />
+              </n-form-item>
+              <n-form-item label="Domain DNS" class="span-2">
+                <n-input v-model:value="form.ci_dns_domain" placeholder="example.local" />
+              </n-form-item>
+              <n-form-item label="Paket cloud-init (pisah koma atau baris)" class="span-2">
+                <n-input
+                  v-model:value="form.packages"
+                  type="textarea"
+                  :rows="2"
+                  placeholder="qemu-guest-agent"
+                />
               </n-form-item>
             </div>
             <p class="vm-form-note">Paket dipasang saat VM pertama kali dinyalakan lewat cloud-init.</p>

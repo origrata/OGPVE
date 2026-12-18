@@ -592,7 +592,14 @@ export interface VMDetail {
   vm: VM
   disks: VMDisk[]
   nics: VMNIC[]
-  cloudinit?: { user: string; sshkeys: string; ipconfig: string; nameserver: string } | null
+  cloudinit?: {
+    user: string
+    password: string
+    sshkeys: string
+    ipconfig: string
+    nameserver: string
+    dns_domain: string
+  } | null
 }
 
 export interface VMCreateInput {
@@ -611,6 +618,14 @@ export interface VMCreateInput {
     source_file_id?: number
   }[]
   nics: { bridge: string }[]
-  cloudinit?: { user: string; sshkeys: string; ipconfig: string; nameserver: string; packages: string }
+  cloudinit?: {
+    user: string
+    password?: string
+    sshkeys: string
+    ipconfig: string
+    nameserver: string
+    dns_domain?: string
+    packages: string
+  }
   firewall_enabled?: boolean
 }
