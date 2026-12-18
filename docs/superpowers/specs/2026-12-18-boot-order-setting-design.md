@@ -91,8 +91,9 @@ sudah ada hari ini untuk pemanggil API mentah.
 ## Verifikasi
 
 - Backend: test unit `validateVMConfig` untuk token valid
-  (`cdrom;disk`, `disk`, `network`, `dc`) dan invalid (`floppy`,
-  `disk;ngawur`, `a=b`).
+  (`cdrom;disk`, `disk`, `network`, `scsi0;net0`) dan invalid (`floppy`,
+  `disk;ngawur`, `a=b`, `disk;;cdrom`, `dc` — huruf ganda bukan token sah;
+  lihat bagian Desain: satu huruf `c|d|n` per token).
 - Frontend: typecheck/build; uji live Playwright — default modal mengikuti
   pilihan ISO, ubah manual dihormati, dan perubahan di panel detail
   tersimpan (diverifikasi GET detail) lalu dikembalikan seperti semula bila
