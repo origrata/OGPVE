@@ -60,7 +60,7 @@ type VMCloudInit struct {
 	SSHKeys    string `json:"sshkeys"`
 	IPConfig   string `json:"ipconfig"`
 	Nameserver string `json:"nameserver"`
-	DNSDomain  string `json:"dns_domain"` // domain pencarian DNS (nameservers.search)
+	DNSDomain  string `json:"dns_domain"`         // domain pencarian DNS (nameservers.search)
 	Packages   string `json:"packages,omitempty"` // satu paket per baris (cloud-init `packages:`)
 }
 

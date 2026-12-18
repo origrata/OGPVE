@@ -24,8 +24,8 @@ type backupDiskMeta struct {
 	Bus      string `json:"bus"`
 	Position int    `json:"position"`
 	SizeGB   int    `json:"size_gb"`
-	Format   string `json:"format"` // format tujuan restore (asli VM sumber)
-	File     string `json:"file"`   // nama berkas di dalam arsip (selalu .qcow2); kosong khusus CD-ROM
+	Format   string `json:"format"`             // format tujuan restore (asli VM sumber)
+	File     string `json:"file"`               // nama berkas di dalam arsip (selalu .qcow2); kosong khusus CD-ROM
 	ISOName  string `json:"iso_name,omitempty"` // nama berkas ISO untuk CD-ROM (dirujuk, tidak diarsipkan)
 	Readonly bool   `json:"readonly,omitempty"`
 }
