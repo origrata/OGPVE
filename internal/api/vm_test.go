@@ -1,16 +1,19 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 
 	"ogpve/internal/db"
+	"ogpve/internal/vmimg"
 )
 
 func doJSON(t *testing.T, h http.Handler, cookie *http.Cookie, method, path, body string) *httptest.ResponseRecorder {
@@ -265,6 +268,197 @@ func TestUpdateVMKeepsBootOrderWhenOmitted(t *testing.T) {
 	}
 	if detail.VM.MemoryMB != 2048 {
 		t.Fatalf("field lain ikut tersimpan: %+v", detail.VM)
+	}
+}
+
+func TestImportUploadRejectsNonDisk(t *testing.T) {
+	h := testServer(t, "http://127.0.0.1:9")
+	cookie := loginCookie(t, h, "admin", "benar")
+	storagePath := filepath.Join(t.TempDir(), "pool")
+	rec := doJSON(t, h, cookie, http.MethodPost, "/api/v1/storages",
+		`{"name":"local","type":"dir","path":"`+storagePath+`"}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("buat storage -> %d %s", rec.Code, rec.Body.String())
+	}
+	var st db.Storage
+	json.Unmarshal(rec.Body.Bytes(), &st)
+	upReq := httptest.NewRequest(http.MethodPost,
+		"/api/v1/storages/"+itoa64(st.ID)+"/upload?filename=palsu.img&kind=import",
+		strings.NewReader("bukan disk image sama sekali"))
+	upReq.AddCookie(cookie)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, upReq)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("upload berkas non-disk -> %d, harap 400 (%s)", rec.Code, rec.Body.String())
+	}
+	if _, err := os.Stat(filepath.Join(storagePath, "import", "palsu.img")); !os.IsNotExist(err) {
+		t.Fatal("berkas non-disk tersimpan di folder import")
+	}
+}
+
+func uploadImportFile(t *testing.T, h http.Handler, cookie *http.Cookie, storageID int64, filename string, content []byte) int64 {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost,
+		"/api/v1/storages/"+itoa64(storageID)+"/upload?filename="+filename+"&kind=import",
+		bytes.NewReader(content))
+	req.AddCookie(cookie)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("upload %s -> %d %s", filename, rec.Code, rec.Body.String())
+	}
+	var f db.StorageFile
+	if err := json.Unmarshal(rec.Body.Bytes(), &f); err != nil {
+		t.Fatal(err)
+	}
+	return f.ID
+}
+
+func TestCreateVMFromImportedSource(t *testing.T) {
+	h := testServer(t, "http://127.0.0.1:9")
+	cookie := loginCookie(t, h, "admin", "benar")
+	storagePath := filepath.Join(t.TempDir(), "pool")
+	rec := doJSON(t, h, cookie, http.MethodPost, "/api/v1/storages",
+		`{"name":"local","type":"dir","path":"`+storagePath+`"}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("buat storage -> %d %s", rec.Code, rec.Body.String())
+	}
+	var st db.Storage
+	if err := json.Unmarshal(rec.Body.Bytes(), &st); err != nil {
+		t.Fatal(err)
+	}
+
+	rawMaster := make([]byte, 4<<20)
+	for i := range rawMaster {
+		rawMaster[i] = byte(i)
+	}
+	masterRawID := uploadImportFile(t, h, cookie, st.ID, "master.img", rawMaster)
+	qcowSrc := filepath.Join(t.TempDir(), "src.qcow2")
+	if err := vmimg.Create(qcowSrc, "qcow2", 2); err != nil {
+		t.Fatal(err)
+	}
+	qcowBytes, err := os.ReadFile(qcowSrc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	masterQcowID := uploadImportFile(t, h, cookie, st.ID, "cloud.img", qcowBytes)
+
+	mkVM := func(name string, srcID int64) db.VMDetail {
+		rec := doJSON(t, h, cookie, http.MethodPost, "/api/v1/vms",
+			`{"name":"`+name+`","cores":1,"memory_mb":512,"bios":"seabios","boot_order":"disk",`+
+				`"disks":[{"storage_id":`+itoa64(st.ID)+`,"bus":"virtio","source_file_id":`+itoa64(srcID)+`}],`+
+				`"nics":[{"bridge":"vmbr0"}]}`)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("create %s -> %d %s", name, rec.Code, rec.Body.String())
+		}
+		var d db.VMDetail
+		if err := json.Unmarshal(rec.Body.Bytes(), &d); err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+
+	d1 := mkVM("vm-imp-raw", masterRawID)
+	if len(d1.Disks) != 1 || d1.Disks[0].Format != "raw" || d1.Disks[0].SizeGB != 1 ||
+		d1.Disks[0].SourceFileID == nil || *d1.Disks[0].SourceFileID != masterRawID {
+		t.Fatalf("disk raw dari import: %+v", d1.Disks)
+	}
+	diskDir := func(vmid int, name string) string {
+		return filepath.Join(storagePath, "images", strconv.Itoa(vmid), name)
+	}
+	if info, err := os.Stat(diskDir(d1.VM.VMID, "disk-virtio0.raw")); err != nil || info.Size() != int64(len(rawMaster)) {
+		t.Fatalf("salinan disk raw: err=%v size=%v", err, info.Size())
+	}
+
+	d2 := mkVM("vm-imp-qcow", masterQcowID)
+	if d2.Disks[0].Format != "qcow2" || d2.Disks[0].SizeGB != 2 {
+		t.Fatalf("qcow2 dari magic .img: format=%q size_gb=%d (harap qcow2/2 virtual)", d2.Disks[0].Format, d2.Disks[0].SizeGB)
+	}
+	if info, err := os.Stat(diskDir(d2.VM.VMID, "disk-virtio0.qcow2")); err != nil || info.Size() != int64(len(qcowBytes)) {
+		t.Fatalf("salinan disk qcow2: err=%v size=%v", err, info.Size())
+	}
+
+	d3 := mkVM("vm-imp-dua", masterRawID)
+	if rec = doJSON(t, h, cookie, http.MethodDelete, "/api/v1/vms/"+itoa64(int64(d1.VM.VMID)), ""); rec.Code != http.StatusOK {
+		t.Fatalf("hapus vm pertama -> %d %s", rec.Code, rec.Body.String())
+	}
+	if _, err := os.Stat(filepath.Join(storagePath, "import", "master.img")); err != nil {
+		t.Fatal("master raw hilang setelah VM pertama dihapus")
+	}
+	d3Disk := diskDir(d3.VM.VMID, "disk-virtio0.raw")
+	if _, err := os.Stat(d3Disk); err != nil {
+		t.Fatal("disk VM kedua hilang setelah VM pertama dihapus")
+	}
+	if rec = doJSON(t, h, cookie, http.MethodDelete,
+		"/api/v1/storages/"+itoa64(st.ID)+"/content/"+itoa64(masterRawID), ""); rec.Code != http.StatusOK {
+		t.Fatalf("hapus master -> %d %s", rec.Code, rec.Body.String())
+	}
+	if rec = doJSON(t, h, cookie, http.MethodGet, "/api/v1/vms/"+itoa64(int64(d3.VM.VMID)), ""); rec.Code != http.StatusOK {
+		t.Fatalf("detail VM setelah master dihapus -> %d", rec.Code)
+	}
+	if _, err := os.Stat(d3Disk); err != nil {
+		t.Fatal("disk VM ketiga hilang setelah master dihapus (salinan tidak independen)")
+	}
+}
+
+func TestImportSourceValidation(t *testing.T) {
+	h := testServer(t, "http://127.0.0.1:9")
+	cookie := loginCookie(t, h, "admin", "benar")
+	storagePath := filepath.Join(t.TempDir(), "pool")
+	rec := doJSON(t, h, cookie, http.MethodPost, "/api/v1/storages",
+		`{"name":"local","type":"dir","path":"`+storagePath+`"}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("buat storage -> %d %s", rec.Code, rec.Body.String())
+	}
+	var st db.Storage
+	if err := json.Unmarshal(rec.Body.Bytes(), &st); err != nil {
+		t.Fatal(err)
+	}
+
+	// vmdk valid lolos probe upload tapi ditolak saat create (belum ada konversi).
+	vmdkPath := filepath.Join(t.TempDir(), "x.vmdk")
+	if out, err := exec.Command("qemu-img", "create", "-f", "vmdk", vmdkPath, "2M").CombinedOutput(); err != nil {
+		t.Fatalf("qemu-img create vmdk: %v %s", err, out)
+	}
+	vmdkBytes, err := os.ReadFile(vmdkPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vmdkID := uploadImportFile(t, h, cookie, st.ID, "x.vmdk", vmdkBytes)
+	rec = doJSON(t, h, cookie, http.MethodPost, "/api/v1/vms",
+		`{"name":"vm-vmdk","cores":1,"memory_mb":512,"bios":"seabios","boot_order":"disk",`+
+			`"disks":[{"storage_id":`+itoa64(st.ID)+`,"bus":"virtio","source_file_id":`+itoa64(vmdkID)+`}],`+
+			`"nics":[{"bridge":"vmbr0"}]}`)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "vmdk") {
+		t.Fatalf("create dari vmdk -> %d %s, harap 400 dengan pesan vmdk", rec.Code, rec.Body.String())
+	}
+
+	// ISO bukan sumber disk tulis.
+	req := httptest.NewRequest(http.MethodPost,
+		"/api/v1/storages/"+itoa64(st.ID)+"/upload?filename=uji.iso&kind=iso", strings.NewReader("ISO-PALSU"))
+	req.AddCookie(cookie)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("upload iso -> %d %s", rec.Code, rec.Body.String())
+	}
+	var isoF db.StorageFile
+	json.Unmarshal(rec.Body.Bytes(), &isoF)
+	rec = doJSON(t, h, cookie, http.MethodPost, "/api/v1/vms",
+		`{"name":"vm-isosrc","cores":1,"memory_mb":512,"bios":"seabios","boot_order":"disk",`+
+			`"disks":[{"storage_id":`+itoa64(st.ID)+`,"bus":"virtio","source_file_id":`+itoa64(isoF.ID)+`}],`+
+			`"nics":[{"bridge":"vmbr0"}]}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("disk tulis dari ISO -> %d, harap 400", rec.Code)
+	}
+
+	// source_file_id tidak dikenal.
+	rec = doJSON(t, h, cookie, http.MethodPost, "/api/v1/vms",
+		`{"name":"vm-hantu","cores":1,"memory_mb":512,"bios":"seabios","boot_order":"disk",`+
+			`"disks":[{"storage_id":`+itoa64(st.ID)+`,"bus":"virtio","source_file_id":999999}],`+
+			`"nics":[{"bridge":"vmbr0"}]}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("source_file_id hantu -> %d, harap 400", rec.Code)
 	}
 }
 

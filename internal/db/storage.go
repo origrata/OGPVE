@@ -157,6 +157,12 @@ func (s *Store) GetStorageFile(ctx context.Context, id int64) (StorageFile, erro
 
 // DeleteStorageFile menghapus baris konten (pemanggil menghapus berkasnya).
 func (s *Store) DeleteStorageFile(ctx context.Context, id int64) error {
+	// Disk VM hasil salinan hanya menautkan master sebagai provenans; putuskan
+	// tautan itu dulu supaya FK tidak menolak penghapusan master. Salinan VM
+	// independen dan tidak terpengaruh.
+	if _, err := s.DB.ExecContext(ctx, `UPDATE vm_disks SET source_file_id = NULL WHERE source_file_id = ?`, id); err != nil {
+		return err
+	}
 	_, err := s.DB.ExecContext(ctx, `DELETE FROM storage_files WHERE id = ?`, id)
 	return err
 }

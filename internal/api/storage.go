@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -161,6 +162,27 @@ func kindDir(kind string) string {
 	return "iso"
 }
 
+// probeDiskImage memverifikasi berkas upload benar-benar disk image:
+// qemu-img info harus sukses dan ukuran virtualnya >= 1 MiB. Berkas teks/acak
+// berekstensi .img/.raw tertangkap batas ukuran ini karena raw disk tidak
+// punya header yang bisa dibedakan dari isi sembarang.
+func probeDiskImage(path string) error {
+	out, err := exec.Command("qemu-img", "info", "--output=json", path).Output()
+	if err != nil {
+		return err
+	}
+	var info struct {
+		VirtualSize int64 `json:"virtual-size"`
+	}
+	if err := json.Unmarshal(out, &info); err != nil {
+		return err
+	}
+	if info.VirtualSize < 1<<20 {
+		return fmt.Errorf("ukuran virtual %d byte di bawah 1 MiB", info.VirtualSize)
+	}
+	return nil
+}
+
 // handleUploadContent: POST /api/v1/storages/{id}/upload?filename=x.iso&kind=iso
 // Body adalah isi berkas mentah (streaming); SHA-256 dihitung saat streaming.
 func (s *Server) handleUploadContent(w http.ResponseWriter, r *http.Request) {
@@ -239,6 +261,17 @@ func (s *Server) handleUploadContent(w http.ResponseWriter, r *http.Request) {
 		_ = os.Remove(tmpPath)
 		writeError(w, http.StatusInternalServerError, "internal", "gagal menutup berkas")
 		return
+	}
+	if kind == "import" {
+		// Berkas .img/.raw bisa saja bukan disk image (mis. teks yang ganti nama);
+		// probe sebelum rename supaya VM tidak lahir dari disk sampah. Raw disk
+		// tidak punya header, jadi pembedanya ukuran virtual (>= 1 MiB).
+		if err := probeDiskImage(tmpPath); err != nil {
+			cleanupTmp()
+			s.logger.Warn("upload import ditolak probe", "error", err, "filename", filename)
+			writeError(w, http.StatusBadRequest, "bad_request", "berkas import bukan disk image: "+filename)
+			return
+		}
 	}
 	finalPath := filepath.Join(dir, filename)
 	if _, err := os.Stat(finalPath); err == nil {
