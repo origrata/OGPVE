@@ -211,4 +211,22 @@ func TestValidateVMConfigPasswordNeedsUser(t *testing.T) {
 	}
 }
 
+func TestValidateVMConfigBootOrder(t *testing.T) {
+	base := db.NewVM{Name: "vm-uji", Cores: 1, MemoryMB: 512}
+	for _, okOrder := range []string{"", "disk", "cdrom", "network", "cdrom;disk", "disk;cdrom", "scsi0;net0"} {
+		v := base
+		v.BootOrder = okOrder
+		if msg := validateVMConfig(v); msg != "" {
+			t.Fatalf("boot_order %q harus lolos, dapat: %s", okOrder, msg)
+		}
+	}
+	for _, badOrder := range []string{"floppy", "disk;ngawur", "a=b", "disk;;cdrom", "dc"} {
+		v := base
+		v.BootOrder = badOrder
+		if msg := validateVMConfig(v); msg == "" {
+			t.Fatalf("boot_order %q harus ditolak", badOrder)
+		}
+	}
+}
+
 func itoa64(v int64) string { return strconv.FormatInt(v, 10) }

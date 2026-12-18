@@ -60,6 +60,19 @@ func validateVMConfig(in db.NewVM) string {
 	if len(in.BootOrder) > 64 {
 		return "boot_order kepanjangan"
 	}
+	if strings.TrimSpace(in.BootOrder) != "" {
+		allowed := map[string]bool{
+			"disk": true, "cdrom": true, "network": true,
+			"scsi0": true, "ide0": true, "ide2": true, "sata0": true, "virtio0": true, "net0": true,
+			"c": true, "d": true, "n": true,
+		}
+		for _, tok := range strings.Split(strings.ReplaceAll(in.BootOrder, ",", ";"), ";") {
+			t := strings.ToLower(strings.TrimSpace(tok))
+			if !allowed[t] {
+				return "boot_order tidak valid: " + t
+			}
+		}
+	}
 	if in.CloudInit != nil && strings.TrimSpace(in.CloudInit.Password) != "" && strings.TrimSpace(in.CloudInit.User) == "" {
 		return "user cloud-init wajib diisi bila kata sandi diisi"
 	}
