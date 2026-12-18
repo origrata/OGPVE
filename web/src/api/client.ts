@@ -149,8 +149,10 @@ export const api = {
     }),
   deleteStorage: (id: number) =>
     request<{ status: string }>(`/api/v1/storages/${id}`, { method: 'DELETE' }),
-  listContent: (storageId: number) =>
-    request<{ files: StorageFile[] }>(`/api/v1/storages/${storageId}/content`),
+  listContent: (storageId: number, kind?: string) =>
+    request<{ files: StorageFile[] }>(
+      `/api/v1/storages/${storageId}/content${kind ? `?kind=${encodeURIComponent(kind)}` : ''}`,
+    ),
   deleteContent: (storageId: number, fileId: number) =>
     request<{ status: string }>(`/api/v1/storages/${storageId}/content/${fileId}`, { method: 'DELETE' }),
   listVMs: () => request<{ vms: VM[] }>('/api/v1/vms'),
@@ -488,11 +490,13 @@ export interface VMSnapshot {
   created_at: string
 }
 
-// Unggah ISO memakai XMLHttpRequest (fetch tidak punya event progress unggah).
+// Unggah berkas storage memakai XMLHttpRequest (fetch tidak punya event
+// progress unggah). kind menentukan jalur server: iso atau import.
 // onProgress melaporkan persen + byte terkirim/total; AbortSignal membatalkan via xhr.abort().
-export function uploadISO(
+export function uploadContent(
   storageId: number,
   file: File,
+  kind: 'iso' | 'import',
   onProgress?: (percent: number, loaded: number, total: number) => void,
   signal?: AbortSignal,
 ): Promise<StorageFile> {
@@ -500,7 +504,7 @@ export function uploadISO(
     const xhr = new XMLHttpRequest()
     xhr.open(
       'POST',
-      `/api/v1/storages/${storageId}/upload?filename=${encodeURIComponent(file.name)}&kind=iso`,
+      `/api/v1/storages/${storageId}/upload?filename=${encodeURIComponent(file.name)}&kind=${kind}`,
     )
     xhr.withCredentials = true
     xhr.upload.onprogress = (e) => {
@@ -529,6 +533,16 @@ export function uploadISO(
     }
     xhr.send(file)
   })
+}
+
+// Alias kompatibel sampai StoragesView bermigrasi ke uploadContent (Task 3).
+export function uploadISO(
+  storageId: number,
+  file: File,
+  onProgress?: (percent: number, loaded: number, total: number) => void,
+  signal?: AbortSignal,
+): Promise<StorageFile> {
+  return uploadContent(storageId, file, 'iso', onProgress, signal)
 }
 
 export interface Node {
