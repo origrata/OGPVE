@@ -229,4 +229,43 @@ func TestValidateVMConfigBootOrder(t *testing.T) {
 	}
 }
 
+// PUT tanpa boot_order berarti "tidak mengubah": nilai tersimpan harus bertahan,
+// bukan ditimpa string kosong yang membuat generator menghapus -boot order=.
+func TestUpdateVMKeepsBootOrderWhenOmitted(t *testing.T) {
+	h := testServer(t, "http://127.0.0.1:9")
+	cookie := loginCookie(t, h, "admin", "benar")
+	storagePath := filepath.Join(t.TempDir(), "pool")
+	rec := doJSON(t, h, cookie, http.MethodPost, "/api/v1/storages",
+		`{"name":"local","type":"dir","path":"`+storagePath+`"}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("buat storage -> %d %s", rec.Code, rec.Body.String())
+	}
+	var st db.Storage
+	if err := json.Unmarshal(rec.Body.Bytes(), &st); err != nil {
+		t.Fatal(err)
+	}
+	rec = doJSON(t, h, cookie, http.MethodPost, "/api/v1/vms",
+		`{"name":"vm-uji","cores":2,"memory_mb":1024,"bios":"seabios","boot_order":"cdrom;disk",`+
+			`"disks":[{"storage_id":`+itoa64(st.ID)+`,"bus":"virtio","size_gb":1,"format":"raw"}],`+
+			`"nics":[{"bridge":"vmbr0"}]}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("buat VM -> %d %s", rec.Code, rec.Body.String())
+	}
+	rec = doJSON(t, h, cookie, http.MethodPut, "/api/v1/vms/100",
+		`{"name":"vm-uji","cores":2,"memory_mb":2048,"bios":"seabios"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("update VM -> %d %s", rec.Code, rec.Body.String())
+	}
+	var detail db.VMDetail
+	if err := json.Unmarshal(rec.Body.Bytes(), &detail); err != nil {
+		t.Fatal(err)
+	}
+	if detail.VM.BootOrder != "cdrom;disk" {
+		t.Fatalf("boot_order tertimpa saat PUT tanpa boot_order: %q", detail.VM.BootOrder)
+	}
+	if detail.VM.MemoryMB != 2048 {
+		t.Fatalf("field lain ikut tersimpan: %+v", detail.VM)
+	}
+}
+
 func itoa64(v int64) string { return strconv.FormatInt(v, 10) }

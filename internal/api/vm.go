@@ -229,13 +229,20 @@ func (s *Server) handleUpdateVM(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if _, ok := s.vmOr404(w, r, vmid); !ok {
+	// vmOr404 dipakai dua kali: nilai lamanya dibutuhkan di bawah untuk boot_order.
+	existing, ok := s.vmOr404(w, r, vmid)
+	if !ok {
 		return
 	}
 	var in db.NewVM
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&in); err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", "body JSON tidak valid")
 		return
+	}
+	// boot_order kosong pada update berarti "tidak mengubah", bukan menghapus:
+	// tanpa ini nilai '' akan membuat generator menghapus -boot order= sama sekali.
+	if in.BootOrder == "" {
+		in.BootOrder = existing.VM.BootOrder
 	}
 	if msg := validateVMConfig(in); msg != "" {
 		writeError(w, http.StatusBadRequest, "bad_request", msg)
