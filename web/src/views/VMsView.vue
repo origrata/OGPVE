@@ -184,9 +184,10 @@ async function loadIsoFiles(storageId: number | null) {
   }
   try {
     const { files } = await api.listContent(storageId)
+    if (storageId !== form.storage_id) return
     isoFiles.value = files.filter((f) => f.kind === 'iso')
   } catch {
-    isoFiles.value = []
+    if (storageId === form.storage_id) isoFiles.value = []
   }
 }
 
@@ -209,9 +210,10 @@ async function loadImportFiles(storageId: number | null) {
   }
   try {
     const { files } = await api.listContent(storageId, 'import')
+    if (storageId !== form.storage_id) return
     importFiles.value = files
   } catch {
-    importFiles.value = []
+    if (storageId === form.storage_id) importFiles.value = []
   }
 }
 
