@@ -476,18 +476,47 @@ export interface VMSnapshot {
   created_at: string
 }
 
-export async function uploadISO(storageId: number, file: File): Promise<StorageFile> {
-  const res = await fetch(
-    `/api/v1/storages/${storageId}/upload?filename=${encodeURIComponent(file.name)}&kind=iso`,
-    { method: 'POST', credentials: 'same-origin', body: file },
-  )
-  const body = (await res.json().catch(() => ({}))) as {
-    error?: { message?: string }
-  } & StorageFile
-  if (!res.ok) {
-    throw new Error(body.error?.message ?? `Upload gagal (HTTP ${res.status})`)
-  }
-  return body
+// Unggah ISO memakai XMLHttpRequest (fetch tidak punya event progress unggah).
+// onProgress melaporkan persen + byte terkirim/total; AbortSignal membatalkan via xhr.abort().
+export function uploadISO(
+  storageId: number,
+  file: File,
+  onProgress?: (percent: number, loaded: number, total: number) => void,
+  signal?: AbortSignal,
+): Promise<StorageFile> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open(
+      'POST',
+      `/api/v1/storages/${storageId}/upload?filename=${encodeURIComponent(file.name)}&kind=iso`,
+    )
+    xhr.withCredentials = true
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) {
+        onProgress?.(Math.round((e.loaded / Math.max(1, e.total)) * 100), e.loaded, e.total)
+      }
+    }
+    xhr.onload = () => {
+      let body = {} as { error?: { message?: string } } & StorageFile
+      try {
+        body = JSON.parse(xhr.responseText) as typeof body
+      } catch {
+        // respons non-JSON: status HTTP tetap penentu sukses/gagal
+      }
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve(body)
+      } else {
+        reject(new Error(body.error?.message ?? `Upload gagal (HTTP ${xhr.status})`))
+      }
+    }
+    xhr.onerror = () => reject(new Error('Upload gagal — koneksi terputus'))
+    xhr.onabort = () => reject(new Error('Upload dibatalkan'))
+    if (signal) {
+      if (signal.aborted) xhr.abort()
+      else signal.addEventListener('abort', () => xhr.abort(), { once: true })
+    }
+    xhr.send(file)
+  })
 }
 
 export interface Node {

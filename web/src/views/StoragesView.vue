@@ -9,6 +9,7 @@ import {
   NForm,
   NFormItem,
   NInput,
+  NProgress,
   NSpace,
   NTag,
   NText,
@@ -27,6 +28,11 @@ const files = ref<StorageFile[]>([])
 const selectedId = ref<number | null>(null)
 const loading = ref(false)
 const uploading = ref(false)
+const uploadPct = ref(0)
+const uploadLoaded = ref(0)
+const uploadTotal = ref(0)
+const uploadName = ref('')
+let uploadController: AbortController | null = null
 const error = ref('')
 const fileInput = ref<HTMLInputElement | null>(null)
 const createForm = reactive({ name: '', path: '' })
@@ -131,16 +137,44 @@ async function onFileChosen(event: Event) {
   input.value = ''
   if (!file || selectedId.value == null) return
   uploading.value = true
+  uploadPct.value = 0
+  uploadLoaded.value = 0
+  uploadTotal.value = file.size
+  uploadName.value = file.name
   error.value = ''
+  uploadController = new AbortController()
   try {
-    await uploadISO(selectedId.value, file)
+    await uploadISO(
+      selectedId.value,
+      file,
+      (percent, loaded, total) => {
+        uploadPct.value = percent
+        uploadLoaded.value = loaded
+        uploadTotal.value = total
+      },
+      uploadController.signal,
+    )
+    uploadPct.value = 100
     message.success(`${file.name} terunggah`)
     await loadFiles(selectedId.value)
+    // Beri jeda agar bar 100% sempat terlihat sebelum panel progres hilang.
+    await new Promise((r) => setTimeout(r, 600))
   } catch (e) {
-    error.value = e instanceof Error ? e.message : 'Upload gagal'
+    if (e instanceof Error && e.message === 'Upload dibatalkan') {
+      message.warning('Upload dibatalkan')
+    } else {
+      error.value = e instanceof Error ? e.message : 'Upload gagal'
+    }
   } finally {
     uploading.value = false
+    uploadPct.value = 0
+    uploadLoaded.value = 0
+    uploadController = null
   }
+}
+
+function cancelUpload() {
+  uploadController?.abort()
 }
 
 function confirmDeleteFile(row: StorageFile) {
@@ -160,6 +194,35 @@ function confirmDeleteFile(row: StorageFile) {
 
 onMounted(() => void loadStorages())
 </script>
+
+<style scoped>
+.upload-progress {
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-success-border);
+  border-radius: var(--radius-md);
+  background: var(--color-success-soft);
+}
+.upload-progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 9px;
+}
+.upload-progress-label {
+  font-size: 12px;
+  color: var(--color-success-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.upload-progress-sub {
+  margin-top: 7px;
+  font-size: 11px;
+  color: var(--color-muted-foreground);
+}
+</style>
 
 <template>
   <AppLayout>
@@ -199,11 +262,21 @@ onMounted(() => void loadStorages())
         <n-space>
           <input ref="fileInput" type="file" accept=".iso" style="display: none" @change="onFileChosen" />
           <n-button size="small" type="primary" :loading="uploading" :disabled="uploading" @click="pickFile">
-            {{ uploading ? 'Mengunggah…' : 'Upload ISO' }}
+            {{ uploading ? `Mengunggah… ${uploadPct}%` : 'Upload ISO' }}
           </n-button>
           <n-button size="small" @click="() => selectedId != null && loadFiles(selectedId)">Muat ulang</n-button>
         </n-space>
       </template>
+      <div v-if="uploading" class="upload-progress" role="status" aria-live="polite">
+        <div class="upload-progress-head">
+          <span class="mono upload-progress-label">Mengunggah {{ uploadName }} — {{ uploadPct }}%</span>
+          <n-button size="tiny" type="error" @click="cancelUpload">Batalkan</n-button>
+        </div>
+        <n-progress :percentage="uploadPct" :height="10" />
+        <div class="upload-progress-sub mono">
+          {{ formatSize(uploadLoaded) }} / {{ formatSize(uploadTotal) }} terkirim
+        </div>
+      </div>
       <n-data-table :columns="fileColumns" :data="files" :row-key="(row: StorageFile) => row.id" size="small" />
       <n-empty v-if="files.length === 0" description="Belum ada ISO terunggah di storage ini" style="padding: 24px 0" />
     </n-card>
