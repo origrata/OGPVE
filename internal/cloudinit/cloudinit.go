@@ -49,7 +49,10 @@ func RenderUserData(cfg Config) string {
 		fmt.Fprintf(&b, "    sudo: ALL=(ALL) NOPASSWD:ALL\n")
 		b.WriteString("    shell: /bin/bash\n")
 		if password != "" {
-			fmt.Fprintf(&b, "    password: %s\n", password)
+			// Skalar quoted: sandi bebas mengandung ': ', '#', atau nilai
+			// yang terbaca sebagai int/bool YAML tanpa merusak user-data.
+			quoted := "'" + strings.ReplaceAll(password, "'", "''") + "'"
+			fmt.Fprintf(&b, "    password: %s\n", quoted)
 			b.WriteString("    expire: false\n")
 		}
 		keys := sshKeyLines(cfg.SSHKeys)
@@ -92,7 +95,11 @@ func RenderNetworkConfig(cfg Config) string {
 	ns := sanitizeYAMLValue(cfg.Nameserver)
 	domain := sanitizeYAMLValue(cfg.DNSDomain)
 	if kv, ok := parseIPConfigKV(ip); ok {
-		return renderNetplan(kv["ip"], kv["gw"], ns, domain)
+		ipAddr := kv["ip"]
+		if ipAddr == "dhcp" {
+			ipAddr = "" // idiom Proxmox ip=dhcp berarti DHCP
+		}
+		return renderNetplan(ipAddr, kv["gw"], ns, domain)
 	}
 	if ip != "" && ip != "dhcp" {
 		return ip + "\n"

@@ -65,12 +65,21 @@ func TestGenerateISORealTool(t *testing.T) {
 }
 
 func TestRenderCloudInitInputs(t *testing.T) {
-	// Password: masuk user pertama, expire false, ssh_pwauth aktif.
+	// Password: masuk user pertama sebagai skalar quoted, expire false, ssh_pwauth aktif.
 	ud := RenderUserData(Config{User: "ubuntu", Password: "rahasia123"})
-	if !strings.Contains(ud, "    password: rahasia123\n") ||
+	if !strings.Contains(ud, "    password: 'rahasia123'\n") ||
 		!strings.Contains(ud, "    expire: false\n") ||
 		!strings.Contains(ud, "ssh_pwauth: true\n") {
 		t.Fatalf("password user-data tidak sesuai:\n%s", ud)
+	}
+	// Password dengan karakter khusus YAML tetap satu skalar utuh.
+	udSpecial := RenderUserData(Config{User: "ubuntu", Password: "secret: 123 #x"})
+	if !strings.Contains(udSpecial, "    password: 'secret: 123 #x'\n") {
+		t.Fatalf("password khusus YAML terpotong/rusak:\n%s", udSpecial)
+	}
+	udQuote := RenderUserData(Config{User: "ubuntu", Password: "it's"})
+	if !strings.Contains(udQuote, "    password: 'it''s'\n") {
+		t.Fatalf("kutip tunggal pada password tidak di-escape:\n%s", udQuote)
 	}
 	// Tanpa password: tidak ada direktif sandi.
 	if ud2 := RenderUserData(Config{User: "ubuntu"}); strings.Contains(ud2, "password:") || strings.Contains(ud2, "ssh_pwauth") {
@@ -98,6 +107,11 @@ func TestRenderCloudInitInputs(t *testing.T) {
 	ncGw := RenderNetworkConfig(Config{IPConfig: "gw=10.0.0.1"})
 	if strings.Contains(ncGw, "addresses:") || !strings.Contains(ncGw, "dhcp4: true") {
 		t.Fatalf("gw-saja harus DHCP:\n%s", ncGw)
+	}
+	// Idiom Proxmox ip=dhcp berarti DHCP, bukan alamat statis "dhcp".
+	ncDhcp := RenderNetworkConfig(Config{IPConfig: "ip=dhcp"})
+	if !strings.Contains(ncDhcp, "dhcp4: true") || strings.Contains(ncDhcp, "addresses:") {
+		t.Fatalf("ip=dhcp harus DHCP:\n%s", ncDhcp)
 	}
 	// Domain saja pada DHCP tetap menghasilkan network-config berisi search.
 	ncDom := RenderNetworkConfig(Config{IPConfig: "dhcp", DNSDomain: "example.local"})

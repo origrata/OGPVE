@@ -757,6 +757,18 @@ const snapshotColumns: DataTableColumns<VMSnapshot> = [
   },
 ]
 
+function isValidIPv4(s: string): boolean {
+  const parts = s.split('.')
+  return parts.length === 4 && parts.every((p) => /^\d{1,3}$/.test(p) && Number(p) <= 255)
+}
+
+function isValidCidr(s: string): boolean {
+  const [ip, prefix] = s.split('/')
+  if (ip === undefined || prefix === undefined || !isValidIPv4(ip) || !/^\d+$/.test(prefix)) return false
+  const n = Number(prefix)
+  return n >= 0 && n <= 32
+}
+
 function buildCloudInit(): VMCreateInput['cloudinit'] {
   const ipconfig =
     form.ci_net_mode === 'static'
@@ -795,12 +807,32 @@ async function createVM() {
     })
     return
   }
-  if (form.ci_net_mode === 'static' && !form.ci_ip.includes('/')) {
+  if (form.ci_net_mode === 'static' && !isValidCidr(form.ci_ip.trim())) {
     await Swal.fire({
       ...swalDark,
       icon: 'error',
       title: 'IP statis belum lengkap',
-      text: 'Isi IP dan prefix pada tab Jaringan & Cloud-Init, misalnya 10.0.0.5/24.',
+      text: 'Isi IP dan prefix yang valid pada tab Jaringan & Cloud-Init, misalnya 10.0.0.5/24.',
+      confirmButtonText: 'Mengerti',
+    })
+    return
+  }
+  if (form.ci_net_mode === 'static' && form.ci_gw.trim() && !isValidIPv4(form.ci_gw.trim())) {
+    await Swal.fire({
+      ...swalDark,
+      icon: 'error',
+      title: 'Gateway tidak valid',
+      text: 'Gateway harus alamat IPv4 yang valid, misalnya 10.0.0.1 — atau kosongkan untuk tanpa gateway.',
+      confirmButtonText: 'Mengerti',
+    })
+    return
+  }
+  if (form.ci_dns_domain.trim() && !/^[A-Za-z0-9.-]+$/.test(form.ci_dns_domain.trim())) {
+    await Swal.fire({
+      ...swalDark,
+      icon: 'error',
+      title: 'Domain DNS tidak valid',
+      text: 'Domain DNS hanya boleh huruf, angka, titik, dan tanda hubung, misalnya example.local.',
       confirmButtonText: 'Mengerti',
     })
     return

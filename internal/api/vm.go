@@ -60,6 +60,9 @@ func validateVMConfig(in db.NewVM) string {
 	if len(in.BootOrder) > 64 {
 		return "boot_order kepanjangan"
 	}
+	if in.CloudInit != nil && strings.TrimSpace(in.CloudInit.Password) != "" && strings.TrimSpace(in.CloudInit.User) == "" {
+		return "user cloud-init wajib diisi bila kata sandi diisi"
+	}
 	for _, d := range in.Disks {
 		if d.StorageID <= 0 {
 			return "storage_id disk harus > 0"

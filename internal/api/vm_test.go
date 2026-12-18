@@ -190,4 +190,25 @@ func TestVMActionEnqueuesTask(t *testing.T) {
 	}
 }
 
+func TestValidateVMConfigPasswordNeedsUser(t *testing.T) {
+	base := db.NewVM{Name: "vm-uji", Cores: 1, MemoryMB: 512}
+	// Sandi tanpa user ditolak di batas API (create & update sama-sama lewat sini).
+	noUser := base
+	noUser.CloudInit = &db.VMCloudInit{Password: "rahasia123"}
+	if msg := validateVMConfig(noUser); msg == "" {
+		t.Fatal("password tanpa user harus ditolak validateVMConfig")
+	}
+	// Dengan user lolos; tanpa sandi+user juga lolos.
+	withUser := base
+	withUser.CloudInit = &db.VMCloudInit{User: "ubuntu", Password: "rahasia123"}
+	if msg := validateVMConfig(withUser); msg != "" {
+		t.Fatalf("password dengan user harus lolos, dapat: %s", msg)
+	}
+	noPass := base
+	noPass.CloudInit = &db.VMCloudInit{User: "ubuntu"}
+	if msg := validateVMConfig(noPass); msg != "" {
+		t.Fatalf("tanpa password harus lolos, dapat: %s", msg)
+	}
+}
+
 func itoa64(v int64) string { return strconv.FormatInt(v, 10) }
