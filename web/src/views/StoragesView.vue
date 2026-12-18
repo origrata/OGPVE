@@ -18,7 +18,7 @@ import {
   type DataTableColumns,
 } from 'naive-ui'
 import AppLayout from '../layouts/AppLayout.vue'
-import { api, uploadISO, type Storage, type StorageFile } from '../api/client'
+import { api, uploadContent, type Storage, type StorageFile } from '../api/client'
 
 const dialog = useDialog()
 const message = useMessage()
@@ -35,6 +35,7 @@ const uploadName = ref('')
 let uploadController: AbortController | null = null
 const error = ref('')
 const fileInput = ref<HTMLInputElement | null>(null)
+const importInput = ref<HTMLInputElement | null>(null)
 const createForm = reactive({ name: '', path: '' })
 
 const storageColumns: DataTableColumns<Storage> = [
@@ -52,6 +53,13 @@ const storageColumns: DataTableColumns<Storage> = [
 
 const fileColumns: DataTableColumns<StorageFile> = [
   { title: 'Berkas', key: 'filename', ellipsis: { tooltip: true } },
+  {
+    title: 'Jenis',
+    key: 'kind',
+    width: 90,
+    render: (row) =>
+      h(NTag, { size: 'small', bordered: false, type: row.kind === 'iso' ? 'info' : 'success' }, { default: () => (row.kind === 'iso' ? 'ISO' : 'Import') }),
+  },
   {
     title: 'Ukuran',
     key: 'size_bytes',
@@ -127,11 +135,12 @@ async function createStorage() {
   }
 }
 
-function pickFile() {
-  fileInput.value?.click()
+function pickFile(kind: 'iso' | 'import') {
+  if (kind === 'iso') fileInput.value?.click()
+  else importInput.value?.click()
 }
 
-async function onFileChosen(event: Event) {
+async function onFileChosen(event: Event, kind: 'iso' | 'import') {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
   input.value = ''
@@ -144,9 +153,10 @@ async function onFileChosen(event: Event) {
   error.value = ''
   uploadController = new AbortController()
   try {
-    await uploadISO(
+    await uploadContent(
       selectedId.value,
       file,
+      kind,
       (percent, loaded, total) => {
         uploadPct.value = percent
         uploadLoaded.value = loaded
@@ -257,12 +267,16 @@ onMounted(() => void loadStorages())
       <n-empty v-if="!loading && storages.length === 0" description="Belum ada storage — buat satu di atas" style="padding: 24px 0" />
     </n-card>
 
-    <n-card v-if="selectedId != null" title="Konten ISO storage terpilih">
+    <n-card v-if="selectedId != null" title="Konten storage terpilih">
       <template #header-extra>
         <n-space>
-          <input ref="fileInput" type="file" accept=".iso" style="display: none" @change="onFileChosen" />
-          <n-button size="small" type="primary" :loading="uploading" :disabled="uploading" @click="pickFile">
+          <input ref="fileInput" type="file" accept=".iso" style="display: none" @change="(e) => onFileChosen(e, 'iso')" />
+          <input ref="importInput" type="file" accept=".qcow2,.raw,.img" style="display: none" @change="(e) => onFileChosen(e, 'import')" />
+          <n-button size="small" type="primary" :loading="uploading" :disabled="uploading" @click="() => pickFile('iso')">
             {{ uploading ? `Mengunggah… ${uploadPct}%` : 'Upload ISO' }}
+          </n-button>
+          <n-button size="small" :loading="uploading" :disabled="uploading" @click="() => pickFile('import')">
+            Impor image
           </n-button>
           <n-button size="small" @click="() => selectedId != null && loadFiles(selectedId)">Muat ulang</n-button>
         </n-space>
@@ -278,7 +292,7 @@ onMounted(() => void loadStorages())
         </div>
       </div>
       <n-data-table :columns="fileColumns" :data="files" :row-key="(row: StorageFile) => row.id" size="small" />
-      <n-empty v-if="files.length === 0" description="Belum ada ISO terunggah di storage ini" style="padding: 24px 0" />
+      <n-empty v-if="files.length === 0" description="Belum ada berkas terunggah di storage ini" style="padding: 24px 0" />
     </n-card>
   </AppLayout>
 </template>

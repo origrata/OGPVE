@@ -535,16 +535,6 @@ export function uploadContent(
   })
 }
 
-// Alias kompatibel sampai StoragesView bermigrasi ke uploadContent (Task 3).
-export function uploadISO(
-  storageId: number,
-  file: File,
-  onProgress?: (percent: number, loaded: number, total: number) => void,
-  signal?: AbortSignal,
-): Promise<StorageFile> {
-  return uploadContent(storageId, file, 'iso', onProgress, signal)
-}
-
 export interface Node {
   id: number
   hostname: string
