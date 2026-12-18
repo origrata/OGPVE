@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { NConfigProvider, NDialogProvider, NMessageProvider } from 'naive-ui'
+import { darkTheme, NConfigProvider, NDialogProvider, NMessageProvider } from 'naive-ui'
+import { themeOverrides } from './theme'
 </script>
 
 <template>
-  <n-config-provider>
+  <n-config-provider :theme="darkTheme" :theme-overrides="themeOverrides">
     <n-message-provider>
       <n-dialog-provider>
         <router-view />

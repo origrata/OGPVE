@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { NAlert, NButton, NCard, NForm, NFormItem, NInput, NFlex, NText, useMessage } from 'naive-ui'
+import { NAlert, NButton, NForm, NFormItem, NInput, useMessage } from 'naive-ui'
 import { useAuthStore } from '../stores/auth'
 
 const auth = useAuthStore()
@@ -48,48 +48,135 @@ async function onSubmitMFA() {
 </script>
 
 <template>
-  <n-flex align="center" justify="center" style="height: 100vh">
-    <n-card style="width: 380px" title="OGPVE" :bordered="true">
-      <template #header-extra>
-        <n-text depth="3">login</n-text>
-      </template>
-      <n-alert v-if="error" type="error" :title="error" style="margin-bottom: 16px" />
+  <div class="login-page">
+    <div class="login-card">
+      <div class="login-brand">
+        <svg class="brand-mark" width="44" height="44" viewBox="0 0 30 30" aria-hidden="true">
+          <rect x="1.5" y="1.5" width="27" height="27" rx="7" fill="none" style="stroke: var(--color-accent)" stroke-width="2" />
+          <rect x="9" y="9" width="12" height="12" rx="3.5" style="fill: var(--color-accent)" />
+        </svg>
+        <h1 class="brand-name">OGPVE</h1>
+        <p class="brand-sub mono">control plane · virtualisasi KVM &amp; LXC</p>
+      </div>
 
-      <n-form v-if="step === 'password'" @submit.prevent="onSubmitPassword">
-        <n-form-item label="Username">
-          <n-input v-model:value="form.username" placeholder="admin" autocomplete="username" />
-        </n-form-item>
-        <n-form-item label="Kata sandi">
-          <n-input
-            v-model:value="form.password"
-            type="password"
-            show-password-on="click"
-            placeholder="••••••••"
-            autocomplete="current-password"
-            @keyup.enter="onSubmitPassword"
-          />
-        </n-form-item>
-        <n-button type="primary" block :loading="loading" attr-type="submit" @click="onSubmitPassword">Masuk</n-button>
-      </n-form>
+      <div class="login-panel">
+        <n-alert v-if="error" type="error" :title="error" style="margin-bottom: 16px" />
 
-      <n-form v-else @submit.prevent="onSubmitMFA">
-        <n-alert type="info" title="Akun ini memakai MFA — masukkan kode authenticator atau recovery code" style="margin-bottom: 16px" />
-        <n-form-item label="Kode MFA">
-          <n-input
-            v-model:value="mfaCode"
-            placeholder="123456"
-            autocomplete="one-time-code"
-            @keyup.enter="onSubmitMFA"
-          />
-        </n-form-item>
-        <n-button type="primary" block :loading="loading" attr-type="submit" @click="onSubmitMFA">Verifikasi</n-button>
-        <n-button text style="margin-top: 10px" @click="step = 'password'">Kembali ke sandi</n-button>
-      </n-form>
+        <n-form v-if="step === 'password'" @submit.prevent="onSubmitPassword">
+          <n-form-item label="Username" path="username">
+            <n-input
+              v-model:value="form.username"
+              placeholder="admin"
+              :input-props="{ autocomplete: 'username', name: 'username' }"
+            />
+          </n-form-item>
+          <n-form-item label="Kata sandi" path="password">
+            <n-input
+              v-model:value="form.password"
+              type="password"
+              show-password-on="click"
+              placeholder="••••••••"
+              :input-props="{ autocomplete: 'current-password', name: 'password' }"
+            />
+          </n-form-item>
+          <n-button type="primary" block :loading="loading" attr-type="submit">
+            Masuk
+          </n-button>
+        </n-form>
 
-      <n-text depth="3" style="display: block; margin-top: 16px; font-size: 12px">
-        Lupa sandi admin? Restart API dengan env OGPVE_ADMIN_PASSWORD hanya membuat admin bila belum ada user;
-        pada instalasi kosong, sandi acak dicetak sekali di log startup.
-      </n-text>
-    </n-card>
-  </n-flex>
+        <n-form v-else @submit.prevent="onSubmitMFA">
+          <n-alert type="info" title="Akun ini memakai MFA — masukkan kode authenticator atau recovery code" style="margin-bottom: 16px" />
+          <n-form-item label="Kode MFA" path="mfa">
+            <n-input
+              v-model:value="mfaCode"
+              placeholder="123456"
+              :input-props="{ autocomplete: 'one-time-code', name: 'mfa-code' }"
+            />
+          </n-form-item>
+          <n-button type="primary" block :loading="loading" attr-type="submit">
+            Verifikasi
+          </n-button>
+          <n-button text style="margin-top: 10px" @click="step = 'password'">Kembali ke sandi</n-button>
+        </n-form>
+
+        <p class="login-hint">
+          Lupa sandi admin? Restart API dengan env <code>OGPVE_ADMIN_PASSWORD</code> hanya membuat admin
+          bila belum ada user; pada instalasi kosong, sandi acak dicetak sekali di log startup.
+        </p>
+      </div>
+    </div>
+  </div>
 </template>
+
+<style scoped>
+.login-page {
+  display: grid;
+  place-items: center;
+  min-height: 100svh;
+  padding: 24px;
+  background:
+    radial-gradient(900px 480px at 75% -10%, rgba(34, 197, 94, 0.09), transparent 65%),
+    radial-gradient(700px 420px at 10% 110%, rgba(56, 189, 248, 0.05), transparent 60%),
+    var(--color-background);
+}
+/* Grid halus ala console — aksen infra, bukan dekorasi berat. */
+.login-page::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(rgba(148, 163, 184, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(148, 163, 184, 0.045) 1px, transparent 1px);
+  background-size: 36px 36px;
+  mask-image: radial-gradient(ellipse 90% 80% at 50% 40%, black 30%, transparent 75%);
+}
+
+.login-card {
+  position: relative;
+  width: min(400px, 100%);
+}
+
+.login-brand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 22px;
+  text-align: center;
+}
+.brand-name {
+  margin-top: 6px;
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.brand-sub {
+  margin: 0;
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--color-muted-foreground);
+}
+
+.login-panel {
+  padding: 28px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-lg);
+}
+
+.login-hint {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--color-border-subtle);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--color-muted-foreground);
+}
+.login-hint code {
+  font-size: 11px;
+  color: var(--color-foreground-secondary);
+}
+</style>

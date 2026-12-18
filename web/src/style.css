@@ -1,62 +1,78 @@
-/* OGPVE — warm light design system (port dari ogpanel design-system).
-   Sumber: /tmp/opencode/ogpanel/ogpanel-main/design-system/ogpanel/MASTER.md + frontend/src/style.css
-   Font: Plus Jakarta Sans + JetBrains Mono (self-hosted via @fontsource).
-   Tema: warm light content + dark shell (.shell scope). */
+/* OGPVE — dark ops console design system.
+   Arah: slate gelap (#0B1120) + operational green (#22C55E) + incident red /
+   maintenance amber / info sky. Dense, teknis, keterbacaan tinggi untuk kerja
+   operator seharian. Sumber keputusan: design-system/ogpve/MASTER.md.
+   Font: Plus Jakarta Sans (UI) + JetBrains Mono (data/ID/log) — self-hosted
+   via @fontsource. Tema Naive UI diselaraskan lewat web/src/theme.ts.
+   Kelas btn/card/chip/status/modal dipertahankan (dipakai bersama);
+   token --brand-* tetap menjadi hook white-label (di-set runtime oleh branding
+   store bila /api/v1/branding tersedia; default = warna panel standar). */
 :root {
-  color-scheme: light;
+  color-scheme: dark;
 
-  /* palette — warm light */
-  --color-background: #FAFBFD;
-  --color-surface: #FFFFFF;
-  --color-surface-hover: #F8F9FC;
-  --color-foreground: #1A202C;
-  --color-foreground-secondary: #4A5568;
-  --color-muted: #EDF2F7;
-  --color-muted-foreground: #64707D;
-  --color-border: #E2E8F0;
-  --color-border-subtle: rgba(0, 0, 0, 0.06);
+  /* palette — slate dark */
+  --color-background: #0B1120;
+  --color-surface: #111827;
+  --color-surface-hover: #1E293B;
+  --color-surface-sunken: #0B1120;
+  --color-foreground: #F8FAFC;
+  --color-foreground-secondary: #CBD5E1;
+  --color-muted: #1E293B;
+  --color-muted-foreground: #94A3B8;
+  --color-border: #263349;
+  --color-border-strong: #334155;
+  --color-border-subtle: rgba(148, 163, 184, 0.1);
 
-  /* semantic */
-  --color-primary: #2D3748;
-  --color-on-primary: #FFFFFF;
-  /* White-label brand hooks (set at runtime by the branding store on
-     documentElement). Defaults below equal the stock panel tokens, so a page
-     where /api/v1/branding is unset or unavailable renders EXACTLY as before. */
-  --brand-accent: #38A169;
-  --brand-accent-hover: #2F855A;
-  /* Aksen untuk TEKS dan isi tombol; wajib >=4.5:1 di atas putih. Aksen
-     mentah (#38A169 = 3.25:1) tetap dipakai untuk fill non-teks saja. */
-  --brand-accent-ink: #2F7D50;
-  --brand-accent-ink-hover: #276749;
-  --brand-ring: #38A169;
-  /* Shadow tints carry the STOCK alpha of each role (not one shared value):
-     a single --brand-accent-soft cannot reproduce 0.20/0.25/0.15/0.15 at once,
-     and var(x, fallback) never falls back while :root defines x — which is how
-     an earlier version silently restyled every unbranded page. */
-  --brand-accent-shadow: rgba(56, 161, 105, 0.2);
-  --brand-accent-shadow-hover: rgba(56, 161, 105, 0.25);
-  --brand-accent-shadow-ring: rgba(56, 161, 105, 0.15);
+  /* brand hooks (white-label) — default = panel standar OGPVE */
+  --brand-accent: #22C55E;
+  --brand-accent-hover: #4ADE80;
+  /* Ink untuk teks di atas fill aksen; wajib >=4.5:1 di atas --brand-accent. */
+  --brand-accent-ink: #052E16;
+  --brand-accent-ink-hover: #052E16;
+  --brand-ring: #22C55E;
+  --brand-accent-shadow: rgba(34, 197, 94, 0.25);
+  --brand-accent-shadow-hover: rgba(34, 197, 94, 0.35);
+  --brand-accent-shadow-ring: rgba(34, 197, 94, 0.2);
 
-  --color-accent: var(--brand-accent, #38A169);
-  --color-accent-hover: var(--brand-accent-hover, #2F855A);
-  --color-accent-ink: var(--brand-accent-ink, #2F7D50);
-  --color-accent-ink-hover: var(--brand-accent-ink-hover, #276749);
-  --color-on-accent: #FFFFFF;
-  --color-destructive: #E53E3E;
-  --color-destructive-soft: rgba(229, 62, 62, 0.08);
-  --color-destructive-text: #C53030;
-  --color-ring: var(--brand-ring, #38A169);
+  --color-accent: var(--brand-accent, #22C55E);
+  --color-accent-hover: var(--brand-accent-hover, #4ADE80);
+  --color-accent-ink: var(--brand-accent-ink, #052E16);
+  --color-accent-ink-hover: var(--brand-accent-ink-hover, #052E16);
+  --color-on-accent: var(--color-accent-ink);
+  --color-ring: var(--brand-ring, #22C55E);
 
-  /* typography */
+  /* status semantik (ops console): hijau=ok, merah=insiden, amber=maintenance,
+     sky=info. Teks status memakai varian terang (--*-text) agar >=4.5:1. */
+  --color-success: #22C55E;
+  --color-success-text: #4ADE80;
+  --color-success-soft: rgba(34, 197, 94, 0.12);
+  --color-success-border: rgba(34, 197, 94, 0.3);
+  --color-danger: #EF4444;
+  --color-danger-text: #F87171;
+  --color-danger-soft: rgba(239, 68, 68, 0.12);
+  --color-danger-border: rgba(239, 68, 68, 0.3);
+  --color-destructive: #DC2626;
+  --color-destructive-soft: rgba(239, 68, 68, 0.12);
+  --color-destructive-text: #F87171;
+  --color-warning: #F59E0B;
+  --color-warning-text: #FBBF24;
+  --color-warning-soft: rgba(245, 158, 11, 0.12);
+  --color-warning-border: rgba(245, 158, 11, 0.3);
+  --color-info: #38BDF8;
+  --color-info-text: #7DD3FC;
+  --color-info-soft: rgba(56, 189, 248, 0.12);
+  --color-info-border: rgba(56, 189, 248, 0.3);
+
+  /* typography — dense console: base 14px */
   --font-sans: 'Plus Jakarta Sans Variable', system-ui, 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'JetBrains Mono Variable', ui-monospace, Consolas, monospace;
   --text-xs: 0.75rem;
   --text-sm: 0.8125rem;
-  --text-base: 0.9375rem;
-  --text-lg: 1.0625rem;
-  --text-xl: 1.3125rem;
-  --text-2xl: 1.625rem;
-  --text-3xl: 2rem;
+  --text-base: 0.875rem;
+  --text-lg: 1rem;
+  --text-xl: 1.25rem;
+  --text-2xl: 1.5rem;
+  --text-3xl: 1.875rem;
 
   /* spacing */
   --space-xs: 2px;
@@ -69,28 +85,18 @@
 
   /* radius */
   --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
-  --radius-xl: 20px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
 
-  /* Firewall UI — design integration 2026-11-20 */
-  --color-fw-label: #64748b;
-  --color-fw-value: #0f172a;
-  --color-fw-ok-bg: #ecfdf5;
-  --color-fw-ok-text: #047857;
-  --color-fw-ok-border: #a7f3d0;
-  --radius-fw-card: 12px;
-  --space-fw-title: 12px;
-  --space-fw-tab: 8px;
-
-  /* shadows — softer, warmer */
-  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.04), 0 1px 2px rgba(0, 0, 0, 0.03);
-  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.05), 0 1px 3px rgba(0, 0, 0, 0.03);
-  --shadow-lg: 0 12px 28px rgba(0, 0, 0, 0.08), 0 4px 10px rgba(0, 0, 0, 0.04);
+  /* shadows — gelap, rendah, fokus ke elevasi bukan glow */
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 4px 14px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 14px 36px rgba(0, 0, 0, 0.55);
 
   font-family: var(--font-sans);
   font-size: var(--text-base);
-  line-height: 1.6;
+  line-height: 1.55;
   letter-spacing: 0.01em;
   color: var(--color-foreground);
   background: var(--color-background);
@@ -111,13 +117,6 @@ body {
   margin: 0;
   min-height: 100svh;
   background: var(--color-background);
-  /* Reservasi lane scrollbar di tingkat dokumen DIHAPUS: sejak stabilisasi
-     shell (100svh + overflow hidden) dan containing block .content (commit
-     21f6e85), dokumen tidak pernah scroll — lane yang terus direservasi justru
-     permanen mencoreng tepi kanan viewport dengan strip berwarna background
-     body full-height (di samping topbar/footer gelap tampak sebagai gap
-     putih). Jaminan "scroll lane stabil" H2 dipindah ke .content di
-     AppShell.vue, layer yang memang benar-benar scroll. */
 }
 
 #app {
@@ -140,11 +139,11 @@ h4 { font-size: var(--text-base); }
 p { margin: 0; }
 
 a {
-  color: var(--color-accent-ink);
+  color: var(--color-accent-hover);
   text-decoration: none;
   transition: color 150ms ease;
 }
-a:hover { color: var(--color-accent-ink-hover); text-decoration: underline; }
+a:hover { color: var(--color-success-text); text-decoration: underline; }
 
 code, kbd, samp {
   font-family: var(--font-mono);
@@ -162,6 +161,35 @@ button {
   border-radius: var(--radius-sm);
 }
 
+::selection {
+  background: rgba(34, 197, 94, 0.3);
+  color: var(--color-foreground);
+}
+
+/* Scrollbar gelap konsisten (WebKit + Firefox). */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border-strong) transparent;
+}
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  background: var(--color-border-strong);
+  border-radius: 8px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: #475569;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -173,13 +201,19 @@ button {
   }
 }
 
+/* ── Utilities ── */
+.mono {
+  font-family: var(--font-mono);
+  font-variant-ligatures: none;
+}
+
 /* ── Buttons ── */
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: var(--space-md);
-  min-height: 42px;
+  min-height: 40px;
   padding: 0 var(--space-xl);
   border: 1px solid transparent;
   border-radius: var(--radius-md);
@@ -189,26 +223,26 @@ button {
 }
 
 .btn-primary {
-  background: var(--color-accent-ink);
-  color: var(--color-on-accent);
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
   box-shadow: 0 1px 3px var(--brand-accent-shadow);
 }
-.btn-primary:hover { background: var(--color-accent-ink-hover); box-shadow: 0 2px 6px var(--brand-accent-shadow-hover); }
-.btn-primary:active { background: var(--color-accent-ink-hover); }
+.btn-primary:hover { background: var(--color-accent-hover); box-shadow: 0 2px 8px var(--brand-accent-shadow-hover); }
+.btn-primary:active { background: var(--color-accent-hover); }
 
 .btn-ghost {
   background: var(--color-surface);
   color: var(--color-foreground);
-  border-color: var(--color-border);
+  border-color: var(--color-border-strong);
 }
-.btn-ghost:hover { background: var(--color-surface-hover); border-color: #CBD5E0; }
+.btn-ghost:hover { background: var(--color-surface-hover); border-color: #475569; }
 
 .btn-danger {
   background: var(--color-destructive);
-  color: white;
-  box-shadow: 0 1px 3px rgba(229, 62, 62, 0.2);
+  color: #FFFFFF;
+  box-shadow: 0 1px 3px rgba(220, 38, 38, 0.3);
 }
-.btn-danger:hover { background: #C53030; }
+.btn-danger:hover { background: #EF4444; }
 
 .btn:disabled {
   opacity: 0.5;
@@ -218,7 +252,7 @@ button {
 /* Small button variant (canonical; views may still override locally
    with their scoped .btn-sm — scoped specificity wins). */
 .btn-sm {
-  min-height: 36px;
+  min-height: 34px;
   padding: 0 var(--space-lg);
   font-size: var(--text-sm);
 }
@@ -243,9 +277,9 @@ button {
   display: inline-flex;
   align-items: center;
   padding: var(--space-sm) var(--space-md);
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-sm);
-  background: var(--color-muted);
+  background: rgba(148, 163, 184, 0.08);
   color: var(--color-muted-foreground);
   font-family: var(--font-mono);
   font-size: var(--text-xs);
@@ -258,24 +292,25 @@ button {
   gap: var(--space-sm);
   padding: var(--space-sm) var(--space-md);
   border-radius: var(--radius-sm);
-  background: var(--color-muted);
+  background: rgba(148, 163, 184, 0.08);
+  border: 1px solid var(--color-border-subtle);
   color: var(--color-muted-foreground);
   font-size: var(--text-sm);
 }
-.status-success, .status-active { color: #276749; background: rgba(56, 161, 105, 0.1); }
-.status-failed, .status-cancelled { color: #C53030; background: rgba(229, 62, 62, 0.08); }
+.status-success, .status-active { color: var(--color-success-text); background: var(--color-success-soft); border-color: var(--color-success-border); }
+.status-failed, .status-cancelled { color: var(--color-danger-text); background: var(--color-danger-soft); border-color: var(--color-danger-border); }
 .job-status { display: flex; gap: var(--space-md); align-items: center; margin-top: var(--space-xl); color: var(--color-muted-foreground); }
-.job-error, .form-error { color: var(--color-destructive-text); }
+.job-error, .form-error { color: var(--color-danger-text); }
 
 /* ── Modals ── */
 .dialog-backdrop {
   position: fixed; inset: 0; display: grid; place-items: center;
-  padding: var(--space-xl); background: rgba(0, 0, 0, 0.4);
+  padding: var(--space-xl); background: rgba(2, 6, 17, 0.6);
   backdrop-filter: blur(4px); z-index: 10;
 }
 .modal-backdrop {
   position: fixed; inset: 0; display: grid; place-items: center;
-  padding: var(--space-xl); background: rgba(0, 0, 0, 0.4);
+  padding: var(--space-xl); background: rgba(2, 6, 17, 0.6);
   backdrop-filter: blur(4px); z-index: 100;
   animation: modal-fade 150ms ease-out;
 }
@@ -306,4 +341,3 @@ button {
 
 .confirm-dialog { width: min(100%, 480px); padding: var(--space-2xl); display: grid; gap: var(--space-xl); }
 .confirm-actions { display: flex; justify-content: flex-end; gap: var(--space-lg); }
-

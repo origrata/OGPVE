@@ -23,6 +23,7 @@ import {
   type DataTableColumns,
 } from 'naive-ui'
 import AppLayout from '../layouts/AppLayout.vue'
+import AppIcon from '../components/AppIcon.vue'
 import { api, type Backup, type BackupSchedule, type FirewallRule, type MetricPoint, type Storage, type VM, type VMDetail, type VMSnapshot } from '../api/client'
 
 const dialog = useDialog()
@@ -91,6 +92,16 @@ const formatOptions = [
 ]
 const storageOptions = () => storages.value.map((s) => ({ label: `${s.name} (${s.path})`, value: s.id }))
 
+// Status semantik: running=hijau, paused=amber, stopped=netral, transisi=info.
+function vmStatusType(status: string): 'success' | 'warning' | 'info' | 'default' {
+  if (status === 'running') return 'success'
+  if (status === 'paused') return 'warning'
+  if (status === 'stopped') return 'default'
+  return 'info'
+}
+
+const showCreate = ref(false)
+
 const columns: DataTableColumns<VM> = [
   { title: 'VMID', key: 'vmid', width: 80 },
   { title: 'Nama', key: 'name' },
@@ -103,7 +114,12 @@ const columns: DataTableColumns<VM> = [
         ? h(NTag, { size: 'small', type: 'warning' }, { default: () => 'template' })
         : h(NTag, { size: 'small', type: 'default' }, { default: () => 'vm' }),
   },
-  { title: 'Status', key: 'status', width: 110, render: (row) => h(NTag, { size: 'small' }, { default: () => row.status }) },
+  {
+    title: 'Status',
+    key: 'status',
+    width: 110,
+    render: (row) => h(NTag, { size: 'small', type: vmStatusType(row.status) }, { default: () => row.status }),
+  },
   { title: 'CPU', key: 'cores', width: 70 },
   { title: 'RAM (MB)', key: 'memory_mb', width: 110 },
   { title: 'BIOS', key: 'bios', width: 100 },
@@ -370,16 +386,50 @@ function renderMetricChart() {
   }
   const points = metricPoints.value
   const times = points.map((p) => p.ts)
+  // Palet grafik selaras tema: green=CPU/utama, sky=read, amber=write, violet=mem.
+  const cpuColor = '#22C55E'
+  const readColor = '#38BDF8'
+  const writeColor = '#F59E0B'
+  const memColor = '#A78BFA'
   let series: echarts.LineSeriesOption[] = []
   let yName = ''
   if (metricMode.value === 'cpu') {
     yName = '%'
-    series = [{ name: 'CPU %', type: 'line', showSymbol: false, data: points.map((p) => p.cpu_percent) }]
+    series = [
+      {
+        name: 'CPU %',
+        type: 'line',
+        showSymbol: false,
+        data: points.map((p) => p.cpu_percent),
+        lineStyle: { width: 2, color: cpuColor },
+        itemStyle: { color: cpuColor },
+        areaStyle: {
+          color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+            { offset: 0, color: 'rgba(34, 197, 94, 0.22)' },
+            { offset: 1, color: 'rgba(34, 197, 94, 0)' },
+          ]),
+        },
+      },
+    ]
   } else if (metricMode.value === 'disk') {
     yName = 'B/s'
     series = [
-      { name: 'Baca', type: 'line', showSymbol: false, data: points.map((p) => Math.round(p.disk_read_bps)) },
-      { name: 'Tulis', type: 'line', showSymbol: false, data: points.map((p) => Math.round(p.disk_write_bps)) },
+      {
+        name: 'Baca',
+        type: 'line',
+        showSymbol: false,
+        data: points.map((p) => Math.round(p.disk_read_bps)),
+        lineStyle: { width: 1.5, color: readColor },
+        itemStyle: { color: readColor },
+      },
+      {
+        name: 'Tulis',
+        type: 'line',
+        showSymbol: false,
+        data: points.map((p) => Math.round(p.disk_write_bps)),
+        lineStyle: { width: 1.5, color: writeColor },
+        itemStyle: { color: writeColor },
+      },
     ]
   } else {
     yName = 'byte'
@@ -390,16 +440,48 @@ function renderMetricChart() {
         type: 'line',
         showSymbol: false,
         data: points.map((p) => (useGuest ? p.mem_guest_bytes : p.mem_rss_bytes)),
+        lineStyle: { width: 2, color: memColor },
+        itemStyle: { color: memColor },
+        areaStyle: {
+          color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+            { offset: 0, color: 'rgba(167, 139, 250, 0.18)' },
+            { offset: 1, color: 'rgba(167, 139, 250, 0)' },
+          ]),
+        },
       },
     ]
   }
   chart.setOption(
     {
-      tooltip: { trigger: 'axis' },
-      legend: series.length > 1 ? {} : undefined,
+      backgroundColor: 'transparent',
+      // Polling 5 dtk: animasi per-setOption membuat grafik berkedip — matikan.
+      animation: false,
+      tooltip: {
+        trigger: 'axis',
+        backgroundColor: '#1E293B',
+        borderColor: '#334155',
+        textStyle: { color: '#E2E8F0', fontSize: 12 },
+        axisPointer: { lineStyle: { color: '#475569' } },
+      },
+      legend:
+        series.length > 1
+          ? { textStyle: { color: '#94A3B8', fontSize: 11 }, icon: 'roundRect', itemWidth: 12, itemHeight: 3 }
+          : undefined,
       grid: { left: 56, right: 16, top: 32, bottom: 36 },
-      xAxis: { type: 'category', data: times, axisLabel: { fontSize: 10 } },
-      yAxis: { type: 'value', name: yName, axisLabel: { fontSize: 10 } },
+      xAxis: {
+        type: 'category',
+        data: times,
+        axisLabel: { fontSize: 10, color: '#64748B' },
+        axisLine: { lineStyle: { color: '#334155' } },
+        axisTick: { show: false },
+      },
+      yAxis: {
+        type: 'value',
+        name: yName,
+        nameTextStyle: { color: '#64748B', fontSize: 10 },
+        axisLabel: { fontSize: 10, color: '#64748B' },
+        splitLine: { lineStyle: { color: 'rgba(148, 163, 184, 0.08)' } },
+      },
       series,
     },
     true,
@@ -697,7 +779,21 @@ onMounted(() => void loadAll())
   <AppLayout>
     <n-alert v-if="error" type="error" :title="error" style="margin-bottom: 16px" />
 
-    <n-card title="Buat VM" style="margin-bottom: 16px">
+    <div class="page-toolbar">
+      <span class="toolbar-meta mono">{{ vms.length }} VM terdaftar</span>
+      <n-space>
+        <n-button size="small" :loading="loading" @click="loadAll">
+          <template #icon><AppIcon name="refresh" :size="15" /></template>
+          Muat ulang
+        </n-button>
+        <n-button size="small" type="primary" @click="showCreate = !showCreate">
+          <template #icon><AppIcon name="plus" :size="15" /></template>
+          Buat VM
+        </n-button>
+      </n-space>
+    </div>
+
+    <n-card v-show="showCreate" title="Buat VM" style="margin-bottom: 16px">
       <n-form inline @submit.prevent="createVM">
         <n-form-item label="Nama"><n-input v-model:value="form.name" placeholder="vm-debian-1" /></n-form-item>
         <n-form-item label="CPU"><n-input-number v-model:value="form.cores" :min="1" :max="128" style="width: 90px" /></n-form-item>
@@ -716,7 +812,7 @@ onMounted(() => void loadAll())
       </n-text>
     </n-card>
 
-    <n-card title="Virtual Machines" style="margin-bottom: 16px">
+    <n-card :content-style="{ padding: 0 }" style="margin-bottom: 16px">
       <n-data-table
         :columns="columns"
         :data="vms"
@@ -724,8 +820,11 @@ onMounted(() => void loadAll())
         :loading="loading"
         :row-props="(row: VM) => ({ style: 'cursor: pointer', onClick: () => selectVM(row) })"
         size="small"
-      />
-      <n-empty v-if="!loading && vms.length === 0" description="Belum ada VM" style="padding: 24px 0" />
+      >
+        <template #empty>
+          <n-empty description="Belum ada VM" style="padding: 24px 0" />
+        </template>
+      </n-data-table>
     </n-card>
 
     <n-card v-if="selected" :title="`VM ${selected.vm.vmid} — ${selected.vm.name}`">
@@ -930,14 +1029,33 @@ onMounted(() => void loadAll())
 </template>
 
 <style scoped>
+.page-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+.toolbar-meta {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-muted-foreground);
+}
+
 .qemu-cmd {
   margin: 0 0 8px;
   padding: 12px;
   overflow-x: auto;
-  background: rgba(0, 0, 0, 0.35);
-  border-radius: 6px;
+  background: var(--color-surface-sunken);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  font-family: var(--font-mono);
   font-size: 12px;
+  line-height: 1.6;
   white-space: pre-wrap;
   word-break: break-all;
+  color: var(--color-foreground-secondary);
 }
 </style>

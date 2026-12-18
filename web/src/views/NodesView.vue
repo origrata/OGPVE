@@ -15,6 +15,7 @@ import {
   type DataTableColumns,
 } from 'naive-ui'
 import AppLayout from '../layouts/AppLayout.vue'
+import AppIcon from '../components/AppIcon.vue'
 import { api, type Node } from '../api/client'
 
 const dialog = useDialog()
@@ -47,7 +48,7 @@ const columns: DataTableColumns<Node> = [
   {
     title: 'Aksi',
     key: 'actions',
-    width: 300,
+    width: 360,
     render: (row) =>
       h(NSpace, null, {
         default: () => [
@@ -145,28 +146,60 @@ onMounted(() => {
 
 <template>
   <AppLayout>
-    <n-card :bordered="true">
-      <n-form :show-label="false" @submit:prevent="createNode">
-        <n-space>
-          <n-form-item label="Hostname" style="width: 180px">
-            <n-input v-model:value="createForm.hostname" placeholder="node-1" />
-          </n-form-item>
-          <n-form-item label="Agent URL" style="width: 260px">
-            <n-input v-model:value="createForm.agent_url" placeholder="http://localhost:8080" />
-          </n-form-item>
-          <n-form-item label="">
-            <n-button type="primary" @click="createNode">Daftarkan Node</n-button>
-          </n-form-item>
-        </n-space>
-      </n-form>
-    </n-card>
-
-    <n-alert v-if="error" type="error" :show-icon="false" style="margin-top: 16px">
+    <n-alert v-if="error" type="error" :show-icon="false" style="margin-bottom: 16px">
       {{ error }}
     </n-alert>
 
-    <n-card :bordered="true" style="margin-top: 16px">
-      <n-data-table :columns="columns" :data="nodes" :loading="loading" />
+    <n-card title="Daftarkan node" size="small" style="margin-bottom: 16px">
+      <template #header-extra>
+        <span class="mono form-hint">agent mendaftarkan diri otomatis saat heartbeat — form ini untuk node yang tidak bisa self-register</span>
+      </template>
+      <n-form class="register-form" @submit.prevent="createNode">
+        <n-form-item label="Hostname">
+          <n-input v-model:value="createForm.hostname" placeholder="node-1" />
+        </n-form-item>
+        <n-form-item label="Agent URL">
+          <n-input v-model:value="createForm.agent_url" placeholder="http://node-1:8081" />
+        </n-form-item>
+        <n-form-item label=" " label-style="width: 1px">
+          <n-button type="primary" attr-type="submit">
+            <template #icon><AppIcon name="plus" :size="15" /></template>
+            Daftarkan Node
+          </n-button>
+        </n-form-item>
+      </n-form>
+    </n-card>
+
+    <n-card :bordered="true" :content-style="{ padding: 0 }">
+      <template #header-extra>
+        <span class="count-chip mono">{{ nodes.length }} node</span>
+      </template>
+      <n-data-table :columns="columns" :data="nodes" :loading="loading" :row-key="(row: Node) => row.id" />
     </n-card>
   </AppLayout>
 </template>
+
+<style scoped>
+.register-form {
+  display: grid;
+  grid-template-columns: minmax(160px, 1fr) minmax(220px, 1.4fr) auto;
+  gap: 12px;
+  align-items: end;
+}
+.register-form :deep(.n-form-item) { margin-bottom: 0; }
+.form-hint {
+  font-size: 11px;
+  color: var(--color-muted-foreground);
+}
+.count-chip {
+  padding: 3px 10px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.08);
+  font-size: 11px;
+  color: var(--color-muted-foreground);
+}
+@media (max-width: 760px) {
+  .register-form { grid-template-columns: 1fr; }
+}
+</style>

@@ -16,6 +16,13 @@ export default defineConfig({
       '/ready': 'http://127.0.0.1:8080',
     },
   },
+  // noVNC 1.7 memakai top-level await; pre-bundle dev harus pakai target
+  // esnext (build.target di bawah hanya mengatur produksi).
+  optimizeDeps: {
+    esbuildOptions: {
+      target: 'esnext',
+    },
+  },
   build: {
     // noVNC 1.7 memakai top-level await (butuh target es2022+)
     target: 'es2022',
