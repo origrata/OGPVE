@@ -780,7 +780,7 @@ onMounted(() => void loadAll())
     <n-alert v-if="error" type="error" :title="error" style="margin-bottom: 16px" />
 
     <div class="page-toolbar">
-      <span class="toolbar-meta mono">{{ vms.length }} VM terdaftar</span>
+      <span class="toolbar-note">{{ vms.length }} VM terdaftar</span>
       <n-space>
         <n-button size="small" :loading="loading" @click="loadAll">
           <template #icon><AppIcon name="refresh" :size="15" /></template>
@@ -1037,10 +1037,8 @@ onMounted(() => void loadAll())
   margin-bottom: 16px;
   flex-wrap: wrap;
 }
-.toolbar-meta {
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+.toolbar-note {
+  font-size: 12.5px;
   color: var(--color-muted-foreground);
 }
 

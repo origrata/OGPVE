@@ -113,7 +113,7 @@ async function onLogout() {
         </svg>
         <span class="brand-text">
           <strong>OGPVE</strong>
-          <small>control plane</small>
+          <small>Panel kontrol</small>
         </span>
         <button class="sidebar-close" type="button" aria-label="Tutup menu" @click="sidebarOpen = false">
           <AppIcon name="close" :size="18" />
@@ -190,8 +190,8 @@ async function onLogout() {
   flex-direction: column;
   width: 248px;
   flex-shrink: 0;
-  background: #0D1424;
-  border-right: 1px solid rgba(148, 163, 184, 0.08);
+  background: #0A1220;
+  border-right: 1px solid rgba(148, 163, 184, 0.1);
 }
 
 .sidebar-brand {
@@ -213,10 +213,7 @@ async function onLogout() {
   color: var(--color-foreground);
 }
 .brand-text small {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  font-size: 11.5px;
   color: var(--color-muted-foreground);
 }
 .sidebar-close {
@@ -240,13 +237,10 @@ async function onLogout() {
 .nav-group + .nav-group { margin-top: 18px; }
 .nav-group-label {
   display: block;
-  padding: 0 12px 6px;
-  font-family: var(--font-mono);
-  font-size: 10px;
+  padding: 0 12px 7px;
+  font-size: 12.5px;
   font-weight: 600;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: #5B6B84;
+  color: #8CA0C2;
 }
 
 .nav-item {
@@ -269,8 +263,8 @@ async function onLogout() {
   color: #E2E8F0;
 }
 .nav-item.active {
-  background: rgba(34, 197, 94, 0.1);
-  color: #4ADE80;
+  background: rgba(45, 212, 191, 0.1);
+  color: #5EEAD4;
   font-weight: 600;
 }
 .nav-item.active::before {
@@ -291,13 +285,10 @@ async function onLogout() {
 }
 .nav-soon {
   margin-left: auto;
-  padding: 2px 6px;
+  padding: 2px 7px;
   border: 1px solid var(--color-border-subtle);
   border-radius: 999px;
-  font-family: var(--font-mono);
-  font-size: 9px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: 10.5px;
   color: var(--color-muted-foreground);
 }
 
@@ -316,9 +307,9 @@ async function onLogout() {
   height: 34px;
   flex-shrink: 0;
   border-radius: var(--radius-md);
-  background: rgba(34, 197, 94, 0.12);
-  border: 1px solid rgba(34, 197, 94, 0.25);
-  color: #4ADE80;
+  background: rgba(45, 212, 191, 0.12);
+  border: 1px solid rgba(45, 212, 191, 0.28);
+  color: #5EEAD4;
   font-size: 12px;
   font-weight: 700;
 }
@@ -375,9 +366,9 @@ async function onLogout() {
   height: 56px;
   flex-shrink: 0;
   padding: 0 20px;
-  background: rgba(11, 17, 32, 0.82);
+  background: rgba(12, 21, 38, 0.85);
   backdrop-filter: blur(12px);
-  border-bottom: 1px solid rgba(148, 163, 184, 0.08);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.1);
 }
 .topbar-burger {
   display: none;

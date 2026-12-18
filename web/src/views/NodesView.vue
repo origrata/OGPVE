@@ -152,7 +152,7 @@ onMounted(() => {
 
     <n-card title="Daftarkan node" size="small" style="margin-bottom: 16px">
       <template #header-extra>
-        <span class="mono form-hint">agent mendaftarkan diri otomatis saat heartbeat — form ini untuk node yang tidak bisa self-register</span>
+        <span class="form-hint">Agent biasanya mendaftarkan diri sendiri lewat heartbeat. Form ini untuk node yang tidak bisa self-register.</span>
       </template>
       <n-form class="register-form" @submit.prevent="createNode">
         <n-form-item label="Hostname">
@@ -188,7 +188,7 @@ onMounted(() => {
 }
 .register-form :deep(.n-form-item) { margin-bottom: 0; }
 .form-hint {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--color-muted-foreground);
 }
 .count-chip {

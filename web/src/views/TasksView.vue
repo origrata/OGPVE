@@ -137,7 +137,7 @@ onBeforeUnmount(() => {
 <template>
   <AppLayout>
     <div class="page-toolbar">
-      <span class="toolbar-meta mono">antrean task · auto-refresh 1,5 dtk</span>
+      <span class="toolbar-note">Daftar task diperbarui otomatis tiap 1,5 detik</span>
       <n-space>
         <n-button size="small" :loading="loading" @click="enqueueInventory">
           <template #icon><AppIcon name="refresh" :size="15" /></template>
@@ -196,10 +196,8 @@ onBeforeUnmount(() => {
   margin-bottom: 16px;
   flex-wrap: wrap;
 }
-.toolbar-meta {
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+.toolbar-note {
+  font-size: 12.5px;
   color: var(--color-muted-foreground);
 }
 

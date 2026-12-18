@@ -10,36 +10,37 @@
 :root {
   color-scheme: dark;
 
-  /* palette — slate dark */
-  --color-background: #0B1120;
-  --color-surface: #111827;
-  --color-surface-hover: #1E293B;
-  --color-surface-sunken: #0B1120;
+  /* palette — harbor blue dark (sengaja terlihat biru, bukan near-black samar;
+     aksen brand = teal telemetri untuk interaksi; hijau hanya untuk status OK) */
+  --color-background: #0C1526;
+  --color-surface: #111E36;
+  --color-surface-hover: #1A2A47;
+  --color-surface-sunken: #0A1220;
   --color-foreground: #F8FAFC;
   --color-foreground-secondary: #CBD5E1;
-  --color-muted: #1E293B;
+  --color-muted: #1A2A47;
   --color-muted-foreground: #94A3B8;
-  --color-border: #263349;
-  --color-border-strong: #334155;
-  --color-border-subtle: rgba(148, 163, 184, 0.1);
+  --color-border: #223453;
+  --color-border-strong: #2E4A75;
+  --color-border-subtle: rgba(148, 163, 184, 0.12);
 
   /* brand hooks (white-label) — default = panel standar OGPVE */
-  --brand-accent: #22C55E;
-  --brand-accent-hover: #4ADE80;
+  --brand-accent: #2DD4BF;
+  --brand-accent-hover: #5EEAD4;
   /* Ink untuk teks di atas fill aksen; wajib >=4.5:1 di atas --brand-accent. */
-  --brand-accent-ink: #052E16;
-  --brand-accent-ink-hover: #052E16;
-  --brand-ring: #22C55E;
-  --brand-accent-shadow: rgba(34, 197, 94, 0.25);
-  --brand-accent-shadow-hover: rgba(34, 197, 94, 0.35);
-  --brand-accent-shadow-ring: rgba(34, 197, 94, 0.2);
+  --brand-accent-ink: #042F2E;
+  --brand-accent-ink-hover: #042F2E;
+  --brand-ring: #2DD4BF;
+  --brand-accent-shadow: rgba(45, 212, 191, 0.25);
+  --brand-accent-shadow-hover: rgba(45, 212, 191, 0.35);
+  --brand-accent-shadow-ring: rgba(45, 212, 191, 0.2);
 
-  --color-accent: var(--brand-accent, #22C55E);
-  --color-accent-hover: var(--brand-accent-hover, #4ADE80);
-  --color-accent-ink: var(--brand-accent-ink, #052E16);
-  --color-accent-ink-hover: var(--brand-accent-ink-hover, #052E16);
+  --color-accent: var(--brand-accent, #2DD4BF);
+  --color-accent-hover: var(--brand-accent-hover, #5EEAD4);
+  --color-accent-ink: var(--brand-accent-ink, #042F2E);
+  --color-accent-ink-hover: var(--brand-accent-ink-hover, #042F2E);
   --color-on-accent: var(--color-accent-ink);
-  --color-ring: var(--brand-ring, #22C55E);
+  --color-ring: var(--brand-ring, #2DD4BF);
 
   /* status semantik (ops console): hijau=ok, merah=insiden, amber=maintenance,
      sky=info. Teks status memakai varian terang (--*-text) agar >=4.5:1. */
@@ -162,7 +163,7 @@ button {
 }
 
 ::selection {
-  background: rgba(34, 197, 94, 0.3);
+  background: rgba(45, 212, 191, 0.3);
   color: var(--color-foreground);
 }
 

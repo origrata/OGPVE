@@ -269,7 +269,7 @@ onMounted(() => void loadStorages())
       </template>
       <div v-if="uploading" class="upload-progress" role="status" aria-live="polite">
         <div class="upload-progress-head">
-          <span class="mono upload-progress-label">Mengunggah {{ uploadName }} — {{ uploadPct }}%</span>
+          <span class="mono upload-progress-label">Mengunggah {{ uploadName }} ({{ uploadPct }}%)</span>
           <n-button size="tiny" type="error" @click="cancelUpload">Batalkan</n-button>
         </div>
         <n-progress :percentage="uploadPct" :height="10" />

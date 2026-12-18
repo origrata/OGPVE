@@ -17,6 +17,13 @@ override per-halaman (bila ada) living di `pages/<name>.md`.
 > tanpa dependensi baru) — mood "technical, precise" tetap terpenuhi.
 > Stack `vue` di database skill tidak memiliki entri (0 hasil), jadi pedoman
 > implementasi memakai default Naive UI + panduan umum.
+>
+> Revisi de-slop (frontend-design skill): palet hasil pencarian awal
+> (near-black + acid green, label ALL-CAPS mono, meta-string titik-tengah,
+> gradient login, kartu KPI identik) adalah tell generik AI. Diubah menjadi:
+> base harbor-blue yang sengaja terlihat biru, aksen brand teal telemetri
+> khusus interaksi (hijau hanya status OK), label sentence-case sans (mono
+> hanya data sungguhan), login rata tanpa dekorasi, KPI satu strip divider.
 
 ## 1. Prinsip
 
@@ -26,8 +33,8 @@ override per-halaman (bila ada) living di `pages/<name>.md`.
    maintenance/paused/waspada, merah = insiden/error/kritis, sky = info.
    Jangan pernah memakai warna sebagai satu-satunya pembawa arti — selalu
    ada teks/ikon/label (grade A11y chart streaming).
-3. **Kontras 4.5:1 minimum.** Teks di atas aksen hijau memakai **ink gelap**
-   `#052E16` (bukan putih — putih di `#22C55E` hanya ~2.3:1). Teks status di
+3. **Kontras 4.5:1 minimum.** Teks di atas aksen teal memakai **ink gelap**
+   `#042F2E` (bukan putih — putih di `#2DD4BF` hanya ~1.9:1). Teks status di
    atas surface gelap memakai varian terang (`--color-success-text` dsb.).
 4. **Gerak bermakna & singkat.** Transisi 150ms; grafik real-time tanpa
    animasi per-update (`animation: false` di ECharts, polling 5 dtk);
@@ -41,24 +48,26 @@ override per-halaman (bila ada) living di `pages/<name>.md`.
 
 | Token | Nilai | Pemakaian |
 |---|---|---|
-| `--color-background` | `#0B1120` | dasar halaman/konten |
-| `--color-surface` | `#111827` | kartu, panel, modal |
-| `--color-surface-hover` | `#1E293B` | hover surface |
-| `--color-surface-sunken` | `#0B1120` | blok terminal/log/kode |
+| `--color-background` | `#0C1526` | dasar halaman/konten (harbor blue) |
+| `--color-surface` | `#111E36` | kartu, panel, modal |
+| `--color-surface-hover` | `#1A2A47` | hover surface |
+| `--color-surface-sunken` | `#0A1220` | blok terminal/log/kode |
 | `--color-foreground` | `#F8FAFC` | teks utama/headline |
 | `--color-foreground-secondary` | `#CBD5E1` | teks isi |
 | `--color-muted-foreground` | `#94A3B8` | label, caption, placeholder |
-| `--color-border` | `#263349` | border kartu |
-| `--color-border-strong` | `#334155` | border input/tabel, scrollbar |
-| `--color-border-subtle` | `rgba(148,163,184,.10)` | divider halus |
+| `--color-border` | `#223453` | border kartu |
+| `--color-border-strong` | `#2E4A75` | border input/tabel, scrollbar |
+| `--color-border-subtle` | `rgba(148,163,184,.12)` | divider halus |
 
-Sidebar shell: `#0D1424` (sedikit lebih gelap dari konten) + border kanan
-`rgba(148,163,184,.08)`. Topbar sticky: `rgba(11,17,32,.82)` + blur 12px.
+Sidebar shell: `#0A1220` (lebih gelap dari konten) + border kanan
+`rgba(148,163,184,.10)`. Topbar sticky: `rgba(12,21,38,.85)` + blur 12px.
 
 ### Brand (white-label hooks)
 
-`--brand-accent: #22C55E`, `--brand-accent-hover: #4ADE80`,
-`--brand-accent-ink: #052E16`, `--brand-ring: #22C55E`, shadow rgba hijau.
+`--brand-accent: #2DD4BF` (teal telemetri, khusus interaksi),
+`--brand-accent-hover: #5EEAD4`, `--brand-accent-ink: #042F2E`,
+`--brand-ring: #2DD4BF`, shadow rgba teal. Hijau `#22C55E` BUKAN brand —
+ia murni status OK/running di tabel status semantik bawah.
 Branding store runtime boleh menimpa `--brand-*` di `documentElement`;
 fallback `var(--brand-x, default)` tidak boleh dipakai untuk shadow dengan
 alpha berbeda per-role (pelajaran lama: satu `--brand-accent-soft` tidak bisa
@@ -85,8 +94,11 @@ Ambang operasional untuk bar/pill resource: **<70 aman · 70–89 waspada ·
   KPI besar.
 - Skala: xs 12 · sm 13 · base 14 · lg 16 · xl 20 · 2xl 24 · 3xl 30 px.
   Base 14px = dense console. Line-height 1.55. Judul `letter-spacing:-.015em`.
-- Label section/nav-group: 10–11px, uppercase, `letter-spacing:.08–.12em`,
-  mono, warna `#5B6B84`/muted.
+- Label section/nav-group: sentence case, sans 12–13px semibold, warna
+  `#8CA0C2`/muted — **tanpa** uppercase tracked-out dan **tanpa** mono.
+  Mono hanya untuk data sungguhan (angka, hostname, IP, ID, perintah, cron),
+  bukan untuk label dekoratif. Meta-string titik-tengah ("a · b · c") dan
+  label "KATA — fragmen" dilarang; tulis kalimat biasa.
 - Mobile ≤768px: root font-size dinaikkan agar input ≥16px (cegah zoom iOS).
 
 ## 4. Spacing, radius, shadow
@@ -104,8 +116,8 @@ Ambang operasional untuk bar/pill resource: **<70 aman · 70–89 waspada ·
 - Sidebar 248px, brand mark (node-in-host: rect luar stroke aksen + fill
   dalam) + wordmark "OGPVE" + sub "control plane" mono uppercase.
 - Nav dikelompokkan (Infrastruktur / Operasi / Administrasi) dengan label
-  group mono uppercase. Item: ikon SVG 17px + label 13px; **aktif** =
-  bg `rgba(34,197,94,.10)`, teks `#4ADE80`, indikator bar 3px kiri.
+  group sentence-case sans. Item: ikon SVG 17px + label 13px; **aktif** =
+  bg `rgba(45,212,191,.10)`, teks `#5EEAD4`, indikator bar 3px kiri.
 - Item "segera" = disabled + chip "segera" (jangan hapus; roadmap terlihat).
 - User block bawah sidebar: avatar inisial (soft green), username, role mono.
 - Mobile ≤900px: sidebar jadi drawer (translateX) + scrim + burger di topbar;
@@ -127,6 +139,9 @@ baru = tambah entri markup di `icons` + union `IconName`.
 ### Kartu & tabel
 
 - `.card` = surface + border + radius-lg + shadow-sm; `.card-pad` padding 28.
+- KPI ringkasan = **satu strip** (`kpi-strip` di DashboardView): sel-sel
+  dipisah divider vertikal, bukan kartu-kartu identik yang terpisah. Di
+  mobile ≤900px jadi grid 2 kolom, ≤540px satu kolom ber-divider horizontal.
 - Tabel padat: full-bleed di dalam kartu (`:content-style="{padding:0}"`),
   `size="small"`, header `rgba(148,163,184,.05)` + teks muted 600, hover baris
   `rgba(148,163,184,.06)`, border baris `rgba(148,163,184,.10)`.
@@ -177,7 +192,12 @@ berjalan (watch + nextTick).
 ## 8. Anti-pattern (jangan)
 
 - Emoji sebagai ikon; glow/neon berlebihan; gradien dekoratif di surface.
-- Putih di atas `#22C55E` untuk teks.
+- Label ALL-CAPS tracked-out / eyebrow mono; meta-string titik-tengah;
+  kartu-kartu identik tanpa hierarki (pakai strip + divider untuk KPI).
+- Near-black samar + satu aksen acid sebagai identitas (tell generik):
+  base harus ter-commit pada hue-nya (harbor blue), aksen brand terpisah
+  dari warna status.
+- Putih di atas aksen terang (`#2DD4BF`/`#22C55E`) untuk teks — pakai ink gelap.
 - Animasi grafik per-update data; transisi >300ms.
 - Placeholder sebagai satu-satunya label.
 - Hover-only untuk aksi penting (touch).

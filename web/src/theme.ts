@@ -1,10 +1,11 @@
 // OGPVE — dark ops console theme for Naive UI.
-// Palet: slate gelap (#0B1120/#111827) + operational green (#22C55E) +
-// incident red / maintenance amber / info sky. Nilai selaras dengan token CSS
-// di style.css supaya komponen Naive dan class custom tampil satu bahasa.
+// Palet: harbor blue (#0C1526/#111E36) + aksen brand teal telemetri (#2DD4BF)
+// untuk elemen interaktif; hijau (#22C55E) khusus status OK/running, merah
+// insiden, amber maintenance, sky info. Nilai selaras dengan token CSS di
+// style.css supaya komponen Naive dan class custom tampil satu bahasa.
 //
-// Kontras teks di atas aksen hijau memakai INK gelap (#052E16 >= 4.5:1),
-// bukan putih (#22C55E vs putih hanya ~2.3:1).
+// Kontras teks di atas aksen teal memakai INK gelap (#042F2E >= 4.5:1),
+// bukan putih (#2DD4BF vs putih hanya ~1.9:1).
 import type { GlobalThemeOverrides } from 'naive-ui'
 
 export const themeOverrides: GlobalThemeOverrides = {
@@ -13,12 +14,12 @@ export const themeOverrides: GlobalThemeOverrides = {
       "'Plus Jakarta Sans Variable', system-ui, 'Segoe UI', Roboto, sans-serif",
     fontFamilyMono:
       "'JetBrains Mono Variable', ui-monospace, Consolas, monospace",
-    bodyColor: '#0B1120',
-    cardColor: '#111827',
-    modalColor: '#111827',
-    popoverColor: '#16213A',
+    bodyColor: '#0C1526',
+    cardColor: '#111E36',
+    modalColor: '#111E36',
+    popoverColor: '#1A2A47',
     tableColor: 'transparent',
-    inputColor: '#0B1120',
+    inputColor: '#0C1526',
     tabColor: 'transparent',
     actionColor: 'rgba(148, 163, 184, 0.1)',
     hoverColor: 'rgba(148, 163, 184, 0.08)',
@@ -35,10 +36,10 @@ export const themeOverrides: GlobalThemeOverrides = {
     iconColorDisabled: '#475569',
     dividerColor: 'rgba(148, 163, 184, 0.14)',
     borderColor: '#334155',
-    scrollbarColor: '#334155',
-    scrollbarColorHover: '#475569',
-    progressRailColor: '#1E293B',
-    railColor: '#1E293B',
+    scrollbarColor: '#2E4A75',
+    scrollbarColorHover: '#3E5A87',
+    progressRailColor: '#1A2A47',
+    railColor: '#1A2A47',
     buttonColor2: 'rgba(148, 163, 184, 0.1)',
     buttonColor2Hover: 'rgba(148, 163, 184, 0.16)',
     buttonColor2Pressed: 'rgba(148, 163, 184, 0.22)',
@@ -49,11 +50,11 @@ export const themeOverrides: GlobalThemeOverrides = {
     borderRadius: '8px',
     borderRadiusSmall: '6px',
     fontSize: '14px',
-    // Brand: operational green.
-    primaryColor: '#22C55E',
-    primaryColorHover: '#4ADE80',
-    primaryColorPressed: '#16A34A',
-    primaryColorSuppl: '#22C55E',
+    // Brand: teal telemetri (interaksi). Hijau di bawah tetap khusus status OK.
+    primaryColor: '#2DD4BF',
+    primaryColorHover: '#5EEAD4',
+    primaryColorPressed: '#14B8A6',
+    primaryColorSuppl: '#2DD4BF',
     infoColor: '#38BDF8',
     infoColorHover: '#7DD3FC',
     infoColorPressed: '#0EA5E9',
@@ -86,35 +87,35 @@ export const themeOverrides: GlobalThemeOverrides = {
     borderColor: 'rgba(148, 163, 184, 0.1)',
     rowColorHover: 'rgba(148, 163, 184, 0.06)',
     rowColorStriped: 'rgba(148, 163, 184, 0.03)',
-    loadingColor: '#22C55E',
+    loadingColor: '#2DD4BF',
   },
 
   Menu: {
     itemHeight: '40px',
     itemTextColor: '#94A3B8',
     itemTextColorHover: '#E2E8F0',
-    itemTextColorActive: '#4ADE80',
-    itemTextColorActiveHover: '#4ADE80',
+    itemTextColorActive: '#5EEAD4',
+    itemTextColorActiveHover: '#5EEAD4',
     itemIconColor: '#64748B',
     itemIconColorHover: '#CBD5E1',
-    itemIconColorActive: '#22C55E',
-    itemIconColorActiveHover: '#22C55E',
+    itemIconColorActive: '#2DD4BF',
+    itemIconColorActiveHover: '#2DD4BF',
     itemColorHover: 'rgba(148, 163, 184, 0.08)',
-    itemColorActive: 'rgba(34, 197, 94, 0.1)',
-    itemColorActiveHover: 'rgba(34, 197, 94, 0.14)',
-    groupTextColor: '#5B6B84',
+    itemColorActive: 'rgba(45, 212, 191, 0.1)',
+    itemColorActiveHover: 'rgba(45, 212, 191, 0.15)',
+    groupTextColor: '#8CA0C2',
     arrowColor: '#64748B',
     arrowColorHover: '#CBD5E1',
-    arrowColorActive: '#22C55E',
+    arrowColorActive: '#2DD4BF',
     fontWeightActive: '600',
   },
 
   Button: {
-    // Tombol primary: fill hijau terang + ink gelap (kontras >= 4.5:1).
-    textColorPrimary: '#052E16',
-    textColorHoverPrimary: '#052E16',
-    textColorPressedPrimary: '#052E16',
-    textColorFocusPrimary: '#052E16',
+    // Tombol primary: fill teal terang + ink gelap (kontras >= 4.5:1).
+    textColorPrimary: '#042F2E',
+    textColorHoverPrimary: '#042F2E',
+    textColorPressedPrimary: '#042F2E',
+    textColorFocusPrimary: '#042F2E',
     // Tombol warning (amber) juga memakai ink gelap.
     textColorWarning: '#451A03',
     textColorHoverWarning: '#451A03',
@@ -130,9 +131,9 @@ export const themeOverrides: GlobalThemeOverrides = {
     color: 'rgba(148, 163, 184, 0.1)',
     textColor: '#CBD5E1',
     border: 'rgba(148, 163, 184, 0.18)',
-    colorPrimary: 'rgba(34, 197, 94, 0.12)',
-    textColorPrimary: '#4ADE80',
-    borderPrimary: 'rgba(34, 197, 94, 0.3)',
+    colorPrimary: 'rgba(45, 212, 191, 0.12)',
+    textColorPrimary: '#5EEAD4',
+    borderPrimary: 'rgba(45, 212, 191, 0.3)',
     colorInfo: 'rgba(56, 189, 248, 0.12)',
     textColorInfo: '#7DD3FC',
     borderInfo: 'rgba(56, 189, 248, 0.3)',
@@ -148,21 +149,21 @@ export const themeOverrides: GlobalThemeOverrides = {
   },
 
   Progress: {
-    fillColor: '#22C55E',
+    fillColor: '#2DD4BF',
     fillColorSuccess: '#22C55E',
     fillColorInfo: '#38BDF8',
     fillColorWarning: '#F59E0B',
     fillColorError: '#EF4444',
-    railColor: '#1E293B',
+    railColor: '#1A2A47',
   },
 
   Input: {
-    color: '#0B1120',
-    borderColor: '#2C3A55',
-    borderHover: '#3E4E6E',
-    borderFocus: '#22C55E',
-    boxShadowFocus: '0 0 0 2px rgba(34, 197, 94, 0.2)',
-    caretColor: '#22C55E',
+    color: '#0C1526',
+    borderColor: '#2A3F66',
+    borderHover: '#3E5A87',
+    borderFocus: '#2DD4BF',
+    boxShadowFocus: '0 0 0 2px rgba(45, 212, 191, 0.2)',
+    caretColor: '#2DD4BF',
     placeholderColor: '#64748B',
   },
 
@@ -176,11 +177,11 @@ export const themeOverrides: GlobalThemeOverrides = {
   },
 
   Spin: {
-    stroke: '#22C55E',
+    stroke: '#2DD4BF',
   },
 
   Switch: {
-    railColor: '#334155',
+    railColor: '#2E4A75',
     buttonColor: '#E2E8F0',
   },
 }

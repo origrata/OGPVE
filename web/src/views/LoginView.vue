@@ -56,7 +56,7 @@ async function onSubmitMFA() {
           <rect x="9" y="9" width="12" height="12" rx="3.5" style="fill: var(--color-accent)" />
         </svg>
         <h1 class="brand-name">OGPVE</h1>
-        <p class="brand-sub mono">control plane · virtualisasi KVM &amp; LXC</p>
+        <p class="brand-sub">Kelola VM, container, dan storage di node ini.</p>
       </div>
 
       <div class="login-panel">
@@ -114,22 +114,7 @@ async function onSubmitMFA() {
   place-items: center;
   min-height: 100svh;
   padding: 24px;
-  background:
-    radial-gradient(900px 480px at 75% -10%, rgba(34, 197, 94, 0.09), transparent 65%),
-    radial-gradient(700px 420px at 10% 110%, rgba(56, 189, 248, 0.05), transparent 60%),
-    var(--color-background);
-}
-/* Grid halus ala console — aksen infra, bukan dekorasi berat. */
-.login-page::before {
-  content: '';
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  background-image:
-    linear-gradient(rgba(148, 163, 184, 0.045) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(148, 163, 184, 0.045) 1px, transparent 1px);
-  background-size: 36px 36px;
-  mask-image: radial-gradient(ellipse 90% 80% at 50% 40%, black 30%, transparent 75%);
+  background: var(--color-background);
 }
 
 .login-card {
@@ -153,9 +138,7 @@ async function onSubmitMFA() {
 }
 .brand-sub {
   margin: 0;
-  font-size: 11px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  font-size: 13px;
   color: var(--color-muted-foreground);
 }
 

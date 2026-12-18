@@ -70,21 +70,21 @@ const kpis = computed<Kpi[]>(() => {
       label: 'CPU',
       value: `${n.cpu.utilization_percent.toFixed(1)}%`,
       percent: Math.round(n.cpu.utilization_percent),
-      sub: `${n.cpu.model || 'model tidak diketahui'} · ${n.cpu.logical_cores} core`,
+      sub: `${n.cpu.model || 'model tidak diketahui'}, ${n.cpu.logical_cores} core`,
     },
     {
       icon: 'memory',
       label: 'Memori',
       value: gib(n.memory.used_bytes),
       percent: memP,
-      sub: `dari ${gib(n.memory.total_bytes)} · tersedia ${gib(n.memory.available_bytes)}`,
+      sub: `dari ${gib(n.memory.total_bytes)}, tersedia ${gib(n.memory.available_bytes)}`,
     },
     {
       icon: 'disk',
       label: 'Disk root',
       value: gib(n.disk.used_bytes),
       percent: diskP,
-      sub: `${n.disk.path} · bebas ${gib(n.disk.free_bytes)}`,
+      sub: `${n.disk.path}, bebas ${gib(n.disk.free_bytes)}`,
     },
     {
       icon: 'activity',
@@ -100,7 +100,6 @@ const kpis = computed<Kpi[]>(() => {
 <template>
   <AppLayout>
     <div class="page-toolbar">
-      <span class="toolbar-meta mono">node lokal · probe agent</span>
       <n-button size="small" :loading="loading" @click="load">
         <template #icon><AppIcon name="refresh" :size="15" /></template>
         Muat ulang
@@ -113,8 +112,8 @@ const kpis = computed<Kpi[]>(() => {
 
     <n-spin v-if="loading && !info" />
     <template v-else-if="info">
-      <section class="kpi-grid" aria-label="Ringkasan sumber daya">
-        <div v-for="k in kpis" :key="k.label" class="kpi card">
+      <section class="kpi-strip card" aria-label="Ringkasan sumber daya">
+        <div v-for="(k, i) in kpis" :key="k.label" class="kpi-cell" :class="{ divided: i > 0 }">
           <div class="kpi-head">
             <span class="kpi-icon"><AppIcon :name="k.icon" :size="16" /></span>
             <span class="kpi-label">{{ k.label }}</span>
@@ -172,26 +171,30 @@ const kpis = computed<Kpi[]>(() => {
 .page-toolbar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 12px;
   margin-bottom: 16px;
   flex-wrap: wrap;
 }
-.toolbar-meta {
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--color-muted-foreground);
-}
 
-/* ── KPI tiles ── */
-.kpi-grid {
+/* ── KPI strip: satu kartu, sel dipisah divider (bukan kartu-kartu identik) ── */
+.kpi-strip {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(4, 1fr);
   margin-bottom: 14px;
+  overflow: hidden;
 }
-.kpi { padding: 16px 18px; }
+.kpi-cell { padding: 18px 20px; min-width: 0; }
+.kpi-cell.divided { border-left: 1px solid var(--color-border-subtle); }
+@media (max-width: 900px) {
+  .kpi-strip { grid-template-columns: 1fr 1fr; }
+  .kpi-cell:nth-child(odd) { border-left: none; }
+  .kpi-cell:nth-child(n + 3) { border-top: 1px solid var(--color-border-subtle); }
+}
+@media (max-width: 540px) {
+  .kpi-strip { grid-template-columns: 1fr; }
+  .kpi-cell.divided { border-left: none; border-top: 1px solid var(--color-border-subtle); }
+}
 .kpi-head {
   display: flex;
   align-items: center;
@@ -204,25 +207,21 @@ const kpis = computed<Kpi[]>(() => {
   width: 28px;
   height: 28px;
   border-radius: var(--radius-sm);
-  background: rgba(34, 197, 94, 0.1);
-  border: 1px solid rgba(34, 197, 94, 0.22);
-  color: #4ADE80;
+  background: rgba(45, 212, 191, 0.1);
+  border: 1px solid rgba(45, 212, 191, 0.25);
+  color: #5EEAD4;
 }
 .kpi-label {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
   color: var(--color-muted-foreground);
 }
 .kpi-pill {
   margin-left: auto;
   padding: 2px 8px;
   border-radius: 999px;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
 }
 .pill-ok { color: var(--color-success-text); background: var(--color-success-soft); }
 .pill-warn { color: var(--color-warning-text); background: var(--color-warning-soft); }
