@@ -17,9 +17,11 @@ type Config struct {
 	VMID       int
 	Hostname   string
 	User       string
+	Password   string // kata sandi user pertama (plaintext; kosong = tanpa sandi)
 	SSHKeys    string // satu kunci per baris
-	IPConfig   string // "dhcp" (default) atau YAML network-config mentah
-	Nameserver string
+	IPConfig   string // "dhcp" (default), "ip=<addr>/<prefix>,gw=<gw>", atau YAML network-config mentah
+	Nameserver string // daftar IP DNS, pisah koma/spasi
+	DNSDomain  string // domain pencarian DNS (nameservers.search)
 	Packages   string // satu paket apt per baris (cloud-init `packages:`)
 }
 
@@ -40,11 +42,16 @@ func RenderUserData(cfg Config) string {
 		fmt.Fprintf(&b, "hostname: %s\n", hostname)
 	}
 	user := sanitizeYAMLValue(cfg.User)
+	password := sanitizeYAMLValue(cfg.Password)
 	if user != "" {
 		b.WriteString("users:\n")
 		fmt.Fprintf(&b, "  - name: %s\n", user)
 		fmt.Fprintf(&b, "    sudo: ALL=(ALL) NOPASSWD:ALL\n")
 		b.WriteString("    shell: /bin/bash\n")
+		if password != "" {
+			fmt.Fprintf(&b, "    password: %s\n", password)
+			b.WriteString("    expire: false\n")
+		}
 		keys := sshKeyLines(cfg.SSHKeys)
 		if len(keys) > 0 {
 			b.WriteString("    ssh_authorized_keys:\n")
@@ -52,6 +59,9 @@ func RenderUserData(cfg Config) string {
 				fmt.Fprintf(&b, "      - %s\n", sanitizeYAMLValue(k))
 			}
 		}
+	}
+	if user != "" && password != "" {
+		b.WriteString("ssh_pwauth: true\n")
 	}
 	if pkgs := sshKeyLines(cfg.Packages); len(pkgs) > 0 {
 		b.WriteString("packages:\n")
@@ -79,20 +89,68 @@ func RenderMetaData(cfg Config) string {
 // match wildcard "e*" agar semua nama interface e* tercakup.
 func RenderNetworkConfig(cfg Config) string {
 	ip := strings.TrimSpace(cfg.IPConfig)
+	ns := sanitizeYAMLValue(cfg.Nameserver)
+	domain := sanitizeYAMLValue(cfg.DNSDomain)
+	if kv, ok := parseIPConfigKV(ip); ok {
+		return renderNetplan(kv["ip"], kv["gw"], ns, domain)
+	}
 	if ip != "" && ip != "dhcp" {
 		return ip + "\n"
 	}
-	ns := sanitizeYAMLValue(cfg.Nameserver)
-	if ns == "" {
+	if ns == "" && domain == "" {
 		return ""
 	}
+	return renderNetplan("", "", ns, domain)
+}
+
+// parseIPConfigKV mem-parsing ipconfig gaya Proxmox "ip=10.0.0.5/24,gw=10.0.0.1".
+// Hanya string satu baris tanpa spasi yang pasangan pertamanya berkey ip/gw
+// yang dianggap format terstruktur; sisanya bukan format ini (YAML mentah dsb).
+func parseIPConfigKV(s string) (map[string]string, bool) {
+	if s == "" || strings.ContainsAny(s, " \t\n\r") || !strings.Contains(s, "=") {
+		return nil, false
+	}
+	out := map[string]string{}
+	for i, pair := range strings.Split(s, ",") {
+		k, v, found := strings.Cut(pair, "=")
+		if !found {
+			return nil, false
+		}
+		if i == 0 && k != "ip" && k != "gw" {
+			return nil, false
+		}
+		out[k] = v
+	}
+	return out, true
+}
+
+// renderNetplan menghasilkan network-config v2 untuk semua interface e*.
+// ipAddr kosong berarti DHCP (gateway diabaikan); nameservers/search hanya
+// ditulis bila isiannya ada.
+func renderNetplan(ipAddr, gw, ns, domain string) string {
 	var b strings.Builder
-	b.WriteString("version: 2\nethernets:\n  id0:\n    match:\n      name: \"e*\"\n    dhcp4: true\n")
+	b.WriteString("version: 2\nethernets:\n  id0:\n    match:\n      name: \"e*\"\n")
+	if ipAddr != "" {
+		b.WriteString("    dhcp4: false\n    addresses:\n")
+		fmt.Fprintf(&b, "      - %s\n", sanitizeYAMLValue(ipAddr))
+		if gw != "" {
+			fmt.Fprintf(&b, "    gateway4: %s\n", sanitizeYAMLValue(gw))
+		}
+	} else {
+		b.WriteString("    dhcp4: true\n")
+	}
 	parts := strings.FieldsFunc(ns, func(r rune) bool { return r == ' ' || r == ',' })
-	if len(parts) > 0 {
-		b.WriteString("    nameservers:\n      addresses:\n")
-		for _, p := range parts {
-			fmt.Fprintf(&b, "        - %s\n", p)
+	if len(parts) > 0 || domain != "" {
+		b.WriteString("    nameservers:\n")
+		if len(parts) > 0 {
+			b.WriteString("      addresses:\n")
+			for _, p := range parts {
+				fmt.Fprintf(&b, "        - %s\n", sanitizeYAMLValue(p))
+			}
+		}
+		if domain != "" {
+			b.WriteString("      search:\n")
+			fmt.Fprintf(&b, "        - %s\n", domain)
 		}
 	}
 	return b.String()
