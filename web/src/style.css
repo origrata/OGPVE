@@ -342,3 +342,17 @@ button {
 
 .confirm-dialog { width: min(100%, 480px); padding: var(--space-2xl); display: grid; gap: var(--space-xl); }
 .confirm-actions { display: flex; justify-content: flex-end; gap: var(--space-lg); }
+
+/* ── SweetAlert2 (hasil/konfirmasi proses) ── */
+/* Container SweetAlert (z-index bawaan 1060) harus di atas modal Naive (2000). */
+.swal2-container.swal-on-top { z-index: 10000 !important; }
+.swal2-popup {
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-lg);
+  font-family: var(--font-sans);
+}
+.swal2-styled.swal2-confirm {
+  color: var(--brand-accent-ink) !important;
+  font-weight: 600;
+}
+.swal2-styled.swal2-cancel { color: var(--color-foreground) !important; }

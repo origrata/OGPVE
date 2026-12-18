@@ -14,14 +14,18 @@ import {
   NFormItem,
   NInput,
   NInputNumber,
+  NModal,
   NSelect,
   NSpace,
+  NTabPane,
+  NTabs,
   NTag,
   NText,
   useDialog,
   useMessage,
   type DataTableColumns,
 } from 'naive-ui'
+import Swal from 'sweetalert2'
 import AppLayout from '../layouts/AppLayout.vue'
 import AppIcon from '../components/AppIcon.vue'
 import { api, type Backup, type BackupSchedule, type FirewallRule, type MetricPoint, type Storage, type VM, type VMDetail, type VMSnapshot } from '../api/client'
@@ -100,7 +104,17 @@ function vmStatusType(status: string): 'success' | 'warning' | 'info' | 'default
   return 'info'
 }
 
-const showCreate = ref(false)
+const showCreateModal = ref(false)
+const creating = ref(false)
+
+// Tema gelap SweetAlert2 selaras panel; container diangkat di atas modal Naive.
+const swalDark = {
+  background: '#111E36',
+  color: '#F8FAFC',
+  confirmButtonColor: '#2DD4BF',
+  cancelButtonColor: '#2E4A75',
+  customClass: { container: 'swal-on-top' },
+} as const
 
 const columns: DataTableColumns<VM> = [
   { title: 'VMID', key: 'vmid', width: 80 },
@@ -692,10 +706,18 @@ const snapshotColumns: DataTableColumns<VMSnapshot> = [
 ]
 
 async function createVM() {
+  if (!form.name.trim() || creating.value) return
   if (form.storage_id == null) {
-    error.value = 'Pilih storage untuk disk pertama'
+    await Swal.fire({
+      ...swalDark,
+      icon: 'error',
+      title: 'Storage belum dipilih',
+      text: 'Pilih storage untuk disk pertama di tab Disk.',
+      confirmButtonText: 'Mengerti',
+    })
     return
   }
+  creating.value = true
   error.value = ''
   try {
     const detail = await api.createVM({
@@ -711,15 +733,30 @@ async function createVM() {
         : undefined,
       firewall_enabled: form.firewall_enabled,
     })
-    message.success(`VM ${detail.vm.vmid} (${detail.vm.name}) dibuat — tekan Start untuk menjalankannya`)
+    showCreateModal.value = false
     form.name = ''
     selected.value = detail
     const preview = await api.qemuArgs(detail.vm.vmid)
     qemuCommand.value = preview.command
     qemuNote.value = preview.note
     await loadAll()
+    await Swal.fire({
+      ...swalDark,
+      icon: 'success',
+      title: `VM ${detail.vm.vmid} berhasil dibuat`,
+      text: `"${detail.vm.name}" dalam keadaan stopped. Klik Start pada panel detail untuk menjalankannya.`,
+      confirmButtonText: 'Siap',
+    })
   } catch (e) {
-    error.value = e instanceof Error ? e.message : 'Gagal membuat VM'
+    await Swal.fire({
+      ...swalDark,
+      icon: 'error',
+      title: 'VM gagal dibuat',
+      text: e instanceof Error ? e.message : 'Gagal membuat VM',
+      confirmButtonText: 'Coba lagi',
+    })
+  } finally {
+    creating.value = false
   }
 }
 
@@ -786,31 +823,81 @@ onMounted(() => void loadAll())
           <template #icon><AppIcon name="refresh" :size="15" /></template>
           Muat ulang
         </n-button>
-        <n-button size="small" type="primary" @click="showCreate = !showCreate">
+        <n-button size="small" type="primary" @click="showCreateModal = true">
           <template #icon><AppIcon name="plus" :size="15" /></template>
           Buat VM
         </n-button>
       </n-space>
     </div>
 
-    <n-card v-show="showCreate" title="Buat VM" style="margin-bottom: 16px">
-      <n-form inline @submit.prevent="createVM">
-        <n-form-item label="Nama"><n-input v-model:value="form.name" placeholder="vm-debian-1" /></n-form-item>
-        <n-form-item label="CPU"><n-input-number v-model:value="form.cores" :min="1" :max="128" style="width: 90px" /></n-form-item>
-        <n-form-item label="RAM MB"><n-input-number v-model:value="form.memory_mb" :min="128" :step="256" style="width: 130px" /></n-form-item>
-        <n-form-item label="BIOS"><n-select v-model:value="form.bios" :options="biosOptions" style="width: 140px" /></n-form-item>
-        <n-form-item label="Storage disk"><n-select v-model:value="form.storage_id" :options="storageOptions()" style="width: 240px" /></n-form-item>
-        <n-form-item label="Disk GB"><n-input-number v-model:value="form.disk_size_gb" :min="1" style="width: 100px" /></n-form-item>
-        <n-form-item label="Format"><n-select v-model:value="form.disk_format" :options="formatOptions" style="width: 110px" /></n-form-item>
-        <n-form-item label="Bridge"><n-input v-model:value="form.bridge" style="width: 110px" /></n-form-item>
-        <n-form-item label="Paket cloud-init (pisah koma)"><n-input v-model:value="form.packages" placeholder="qemu-guest-agent" style="width: 220px" /></n-form-item>
-        <n-form-item label="Firewall"><n-switch v-model:value="form.firewall_enabled" /></n-form-item>
-        <n-button type="primary" attr-type="submit" :disabled="!form.name.trim()">Buat VM</n-button>
+    <n-modal
+      v-model:show="showCreateModal"
+      preset="card"
+      title="Buat VM"
+      :style="{ width: 'min(720px, calc(100vw - 2rem))' }"
+      :mask-closable="!creating"
+      :closable="!creating"
+    >
+      <n-form label-placement="top">
+        <n-tabs type="line" animated>
+          <n-tab-pane name="umum" tab="Umum">
+            <div class="vm-form-grid">
+              <n-form-item label="Nama" class="span-2">
+                <n-input v-model:value="form.name" placeholder="vm-debian-1" />
+              </n-form-item>
+              <n-form-item label="CPU (core)">
+                <n-input-number v-model:value="form.cores" :min="1" :max="128" style="width: 100%" />
+              </n-form-item>
+              <n-form-item label="RAM (MB)">
+                <n-input-number v-model:value="form.memory_mb" :min="128" :step="256" style="width: 100%" />
+              </n-form-item>
+              <n-form-item label="BIOS">
+                <n-select v-model:value="form.bios" :options="biosOptions" />
+              </n-form-item>
+            </div>
+            <p class="vm-form-note">VM baru dibuat dalam keadaan stopped. Klik Start setelah dibuat untuk menjalankannya.</p>
+          </n-tab-pane>
+
+          <n-tab-pane name="disk" tab="Disk">
+            <div class="vm-form-grid">
+              <n-form-item label="Storage disk" class="span-2">
+                <n-select v-model:value="form.storage_id" :options="storageOptions()" />
+              </n-form-item>
+              <n-form-item label="Ukuran disk (GB)">
+                <n-input-number v-model:value="form.disk_size_gb" :min="1" style="width: 100%" />
+              </n-form-item>
+              <n-form-item label="Format disk">
+                <n-select v-model:value="form.disk_format" :options="formatOptions" />
+              </n-form-item>
+            </div>
+            <p class="vm-form-note">Disk dibuat sebagai berkas di storage terpilih. Menambah disk atau NIC lain tersedia lewat API per-VM.</p>
+          </n-tab-pane>
+
+          <n-tab-pane name="jaringan" tab="Jaringan &amp; Cloud-Init">
+            <div class="vm-form-grid">
+              <n-form-item label="Bridge">
+                <n-input v-model:value="form.bridge" placeholder="vmbr0" />
+              </n-form-item>
+              <n-form-item label="Firewall">
+                <n-switch v-model:value="form.firewall_enabled" />
+              </n-form-item>
+              <n-form-item label="Paket cloud-init (pisah koma)" class="span-2">
+                <n-input v-model:value="form.packages" placeholder="qemu-guest-agent" />
+              </n-form-item>
+            </div>
+            <p class="vm-form-note">Paket dipasang saat VM pertama kali dinyalakan lewat cloud-init.</p>
+          </n-tab-pane>
+        </n-tabs>
       </n-form>
-      <n-text depth="3" style="font-size: 12px">
-        Disk dibuat sebagai berkas di storage terpilih; menambah disk/NIC lain tersedia lewat API (endpoint per-VM).
-      </n-text>
-    </n-card>
+      <template #footer>
+        <n-space justify="end">
+          <n-button :disabled="creating" @click="showCreateModal = false">Batal</n-button>
+          <n-button type="primary" :loading="creating" :disabled="!form.name.trim()" @click="createVM">
+            Buat VM
+          </n-button>
+        </n-space>
+      </template>
+    </n-modal>
 
     <n-card :content-style="{ padding: 0 }" style="margin-bottom: 16px">
       <n-data-table
@@ -1036,6 +1123,25 @@ onMounted(() => void loadAll())
   gap: 12px;
   margin-bottom: 16px;
   flex-wrap: wrap;
+}
+
+/* Grid kolom form di dalam modal Buat VM */
+.vm-form-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px 16px;
+  padding-top: 6px;
+}
+.vm-form-grid .span-2 { grid-column: span 2; }
+.vm-form-grid :deep(.n-form-item) { margin-bottom: 0; }
+.vm-form-note {
+  margin: 14px 0 0;
+  font-size: 12px;
+  color: var(--color-muted-foreground);
+}
+@media (max-width: 560px) {
+  .vm-form-grid { grid-template-columns: 1fr; }
+  .vm-form-grid .span-2 { grid-column: span 1; }
 }
 .toolbar-note {
   font-size: 12.5px;
