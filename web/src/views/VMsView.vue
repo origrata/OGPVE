@@ -190,12 +190,42 @@ async function loadIsoFiles(storageId: number | null) {
   }
 }
 
+// Sumber disk pertama: disk baru kosong atau salinan image impor (cloud image).
+const diskSource = ref<'new' | 'import'>('new')
+const importFileId = ref<number | null>(null)
+const importFiles = ref<StorageFile[]>([])
+const diskSourceOptions = [
+  { label: 'Disk baru', value: 'new' },
+  { label: 'Image impor', value: 'import' },
+]
+const importOptions = () =>
+  importFiles.value.map((f) => ({ label: `${f.filename} (${fmtSize(f.size_bytes)})`, value: f.id }))
+
+async function loadImportFiles(storageId: number | null) {
+  importFileId.value = null
+  if (storageId == null) {
+    importFiles.value = []
+    return
+  }
+  try {
+    const { files } = await api.listContent(storageId, 'import')
+    importFiles.value = files
+  } catch {
+    importFiles.value = []
+  }
+}
+
 watch(
   () => form.storage_id,
   (id) => {
     void loadIsoFiles(id)
+    void loadImportFiles(id)
   },
 )
+
+watch(diskSource, (v) => {
+  if (v === 'import') void loadImportFiles(form.storage_id)
+})
 
 // Selama pengguna belum menyentuh select boot order, tampilannya mengikuti
 // ISO terpilih (CD-ROM lalu Disk bila ISO ada, Disk saja bila tidak).
@@ -867,6 +897,16 @@ async function createVM() {
     })
     return
   }
+  if (diskSource.value === 'import' && importFileId.value == null) {
+    await Swal.fire({
+      ...swalDark,
+      icon: 'error',
+      title: 'Image impor belum dipilih',
+      text: 'Pilih image cloud pada tab Disk, atau unggah dulu lewat halaman Storage.',
+      confirmButtonText: 'Mengerti',
+    })
+    return
+  }
   if (form.ci_net_mode === 'static' && !isValidCidr(form.ci_ip.trim())) {
     await Swal.fire({
       ...swalDark,
@@ -911,7 +951,9 @@ async function createVM() {
   error.value = ''
   try {
     const disks: VMCreateInput['disks'] = [
-      { storage_id: form.storage_id, bus: 'virtio', size_gb: form.disk_size_gb, format: form.disk_format },
+      diskSource.value === 'import'
+        ? { storage_id: form.storage_id, bus: 'virtio', size_gb: 0, format: '', source_file_id: importFileId.value! }
+        : { storage_id: form.storage_id, bus: 'virtio', size_gb: form.disk_size_gb, format: form.disk_format },
     ]
     let hasIso = false
     if (form.install_iso_id != null) {
@@ -948,6 +990,8 @@ async function createVM() {
     // ISO sudah dikonsumsi VM pertama: bersihkan supaya modal berikutnya
     // tidak menampilkan ISO terpilih dengan boot order "Disk saja".
     form.install_iso_id = null
+    importFileId.value = null
+    diskSource.value = 'new'
     form.boot_order = 'disk'
     bootOrderTouched.value = false
     selected.value = detail
@@ -1085,6 +1129,19 @@ onMounted(() => void loadAll())
               <n-form-item label="Storage disk" class="span-2">
                 <n-select v-model:value="form.storage_id" :options="storageOptions()" />
               </n-form-item>
+              <n-form-item label="Sumber disk" class="span-2">
+                <n-select v-model:value="diskSource" :options="diskSourceOptions" />
+              </n-form-item>
+              <n-form-item v-if="diskSource === 'import'" label="Image impor (cloud image)" class="span-2">
+                <n-select
+                  v-model:value="importFileId"
+                  :options="importOptions()"
+                  placeholder="Pilih image cloud terunggah"
+                />
+              </n-form-item>
+              <p v-if="diskSource === 'import' && importFiles.length === 0" class="vm-form-note span-2">
+                Belum ada image impor di storage ini — unggah lewat halaman Storage (tombol Impor image), lalu muat ulang modal ini.
+              </p>
               <n-form-item label="ISO instalasi (opsional)" class="span-2">
                 <n-select
                   v-model:value="form.install_iso_id"
@@ -1093,12 +1150,14 @@ onMounted(() => void loadAll())
                   placeholder="Tidak ada ISO, disk kosong"
                 />
               </n-form-item>
-              <n-form-item label="Ukuran disk (GB)">
-                <n-input-number v-model:value="form.disk_size_gb" :min="1" style="width: 100%" />
-              </n-form-item>
-              <n-form-item label="Format disk">
-                <n-select v-model:value="form.disk_format" :options="formatOptions" />
-              </n-form-item>
+              <template v-if="diskSource === 'new'">
+                <n-form-item label="Ukuran disk (GB)">
+                  <n-input-number v-model:value="form.disk_size_gb" :min="1" style="width: 100%" />
+                </n-form-item>
+                <n-form-item label="Format disk">
+                  <n-select v-model:value="form.disk_format" :options="formatOptions" />
+                </n-form-item>
+              </template>
             </div>
             <p class="vm-form-note">Disk dibuat sebagai berkas di storage terpilih. Pilih ISO bila ingin boot installer langsung dari CD-ROM (boot order otomatis CD-ROM lalu disk); ISO diambil dari halaman Storage. Menambah disk atau NIC lain tersedia lewat API per-VM.</p>
           </n-tab-pane>
@@ -1166,7 +1225,7 @@ onMounted(() => void loadAll())
       <template #footer>
         <n-space justify="end">
           <n-button :disabled="creating" @click="showCreateModal = false">Batal</n-button>
-          <n-button type="primary" :loading="creating" :disabled="!form.name.trim()" @click="createVM">
+          <n-button type="primary" :loading="creating" :disabled="!form.name.trim() || (diskSource === 'import' && importFileId == null)" @click="createVM">
             Buat VM
           </n-button>
         </n-space>
