@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { h, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, h, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import * as echarts from 'echarts'
 import { useRouter } from 'vue-router'
 import {
@@ -37,6 +37,46 @@ const router = useRouter()
 const vms = ref<VM[]>([])
 const storages = ref<Storage[]>([])
 const selected = ref<VMDetail | null>(null)
+
+// Draft boot order panel detail: nilai tersimpan di luar opsi baku (mis.
+// warisan) tetap ditampilkan sebagai opsi dinamis, tidak pernah kosong.
+const bootOrderDraft = ref('')
+const bootSaving = ref(false)
+watch(
+  () => selected.value?.vm.boot_order,
+  (v) => {
+    if (v) bootOrderDraft.value = v
+  },
+  { immediate: true },
+)
+const detailBootOrderOptions = computed(() =>
+  bootOrderDraft.value && !bootOrderOptions.some((o) => o.value === bootOrderDraft.value)
+    ? [{ label: bootOrderDraft.value, value: bootOrderDraft.value }, ...bootOrderOptions]
+    : bootOrderOptions,
+)
+
+async function onBootOrderChange(v: string) {
+  if (!selected.value || v === selected.value.vm.boot_order) return
+  bootSaving.value = true
+  try {
+    await api.updateVMConfig(selected.value.vm.vmid, {
+      name: selected.value.vm.name,
+      cores: selected.value.vm.cores,
+      memory_mb: selected.value.vm.memory_mb,
+      machine_type: selected.value.vm.machine_type,
+      bios: selected.value.vm.bios,
+      boot_order: v,
+      firewall_enabled: selected.value.vm.firewall_enabled,
+    })
+    message.success('Boot order disimpan. Berlaku saat VM start berikutnya.')
+    selected.value = await api.getVM(selected.value.vm.vmid)
+  } catch (e) {
+    message.error(e instanceof Error ? e.message : 'Gagal menyimpan boot order')
+    if (selected.value) bootOrderDraft.value = selected.value.vm.boot_order
+  } finally {
+    bootSaving.value = false
+  }
+}
 const qemuCommand = ref('')
 const qemuNote = ref('')
 const loading = ref(false)
@@ -78,6 +118,7 @@ const form = reactive({
   cores: 1,
   memory_mb: 1024,
   bios: 'seabios',
+  boot_order: 'disk',
   storage_id: null as number | null,
   disk_size_gb: 10,
   disk_format: 'qcow2',
@@ -116,6 +157,14 @@ const biosOptions = [
   { label: 'SeaBIOS', value: 'seabios' },
   { label: 'OVMF (UEFI)', value: 'ovmf' },
 ]
+const bootOrderOptions = [
+  { label: 'Disk saja', value: 'disk' },
+  { label: 'CD-ROM saja', value: 'cdrom' },
+  { label: 'CD-ROM lalu Disk', value: 'cdrom;disk' },
+  { label: 'Disk lalu CD-ROM', value: 'disk;cdrom' },
+  { label: 'Network saja', value: 'network' },
+]
+const bootOrderTouched = ref(false)
 const formatOptions = [
   { label: 'qcow2', value: 'qcow2' },
   { label: 'raw', value: 'raw' },
@@ -145,6 +194,17 @@ watch(
   () => form.storage_id,
   (id) => {
     void loadIsoFiles(id)
+  },
+)
+
+// Selama pengguna belum menyentuh select boot order, tampilannya mengikuti
+// ISO terpilih (CD-ROM lalu Disk bila ISO ada, Disk saja bila tidak).
+watch(
+  () => form.install_iso_id,
+  (id) => {
+    if (!bootOrderTouched.value) {
+      form.boot_order = id != null ? 'cdrom;disk' : 'disk'
+    }
   },
 )
 
@@ -853,7 +913,7 @@ async function createVM() {
     const disks: VMCreateInput['disks'] = [
       { storage_id: form.storage_id, bus: 'virtio', size_gb: form.disk_size_gb, format: form.disk_format },
     ]
-    let bootOrder = 'disk'
+    let hasIso = false
     if (form.install_iso_id != null) {
       const iso = isoFiles.value.find((f) => f.id === form.install_iso_id)
       if (iso) {
@@ -866,9 +926,11 @@ async function createVM() {
           readonly: true,
           source_file_id: iso.id,
         })
-        bootOrder = 'cdrom;disk'
+        hasIso = true
       }
     }
+    // Default mengikuti ISO; pilihan manual pengguna selalu menang.
+    const bootOrder = bootOrderTouched.value ? form.boot_order : hasIso ? 'cdrom;disk' : 'disk'
     const detail = await api.createVM({
       name: form.name.trim(),
       cores: form.cores,
@@ -883,6 +945,8 @@ async function createVM() {
     showCreateModal.value = false
     form.name = ''
     resetCloudInitForm()
+    form.boot_order = 'disk'
+    bootOrderTouched.value = false
     selected.value = detail
     const preview = await api.qemuArgs(detail.vm.vmid)
     qemuCommand.value = preview.command
@@ -1001,6 +1065,13 @@ onMounted(() => void loadAll())
               </n-form-item>
               <n-form-item label="BIOS">
                 <n-select v-model:value="form.bios" :options="biosOptions" />
+              </n-form-item>
+              <n-form-item label="Boot order">
+                <n-select
+                  v-model:value="form.boot_order"
+                  :options="bootOrderOptions"
+                  @update:value="bootOrderTouched = true"
+                />
               </n-form-item>
             </div>
             <p class="vm-form-note">VM baru dibuat dalam keadaan stopped. Klik Start setelah dibuat untuk menjalankannya.</p>
@@ -1166,7 +1237,16 @@ onMounted(() => void loadAll())
         <n-descriptions-item label="Status">{{ selected.vm.status }}</n-descriptions-item>
         <n-descriptions-item label="CPU / RAM">{{ selected.vm.cores }} core · {{ selected.vm.memory_mb }} MB</n-descriptions-item>
         <n-descriptions-item label="Machine / BIOS">{{ selected.vm.machine_type }} / {{ selected.vm.bios }}</n-descriptions-item>
-        <n-descriptions-item label="Boot">{{ selected.vm.boot_order }}</n-descriptions-item>
+        <n-descriptions-item label="Boot">
+          <n-select
+            v-model:value="bootOrderDraft"
+            :options="detailBootOrderOptions"
+            size="small"
+            style="width: 190px"
+            :loading="bootSaving"
+            @update:value="onBootOrderChange"
+          />
+        </n-descriptions-item>
         <n-descriptions-item label="Disk">{{ selected.disks.map((d) => (d.bus === 'ide' && d.readonly ? `CD-ROM ${d.filename}` : `${d.bus}${d.position} ${d.size_gb}G ${d.format}`)).join(', ') || '-' }}</n-descriptions-item>
         <n-descriptions-item label="NIC">{{ selected.nics.map((n) => `${n.bridge}`).join(', ') || '-' }}</n-descriptions-item>
         <n-descriptions-item label="Jenis">{{ selected.vm.template ? 'Template (tidak bisa di-start; clone untuk menjalankannya)' : 'VM biasa' }}</n-descriptions-item>

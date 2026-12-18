@@ -123,6 +123,18 @@ export const api = {
     request<Node>('/api/v1/nodes', { method: 'POST', body: JSON.stringify(input) }),
   updateNode: (hostname: string, input: { enabled?: boolean; agent_url?: string }) =>
     request<Node>(`/api/v1/nodes/${encodeURIComponent(hostname)}`, { method: 'PUT', body: JSON.stringify(input) }),
+  updateVMConfig: (
+    vmid: number,
+    input: {
+      name: string
+      cores: number
+      memory_mb: number
+      machine_type?: string
+      bios: string
+      boot_order: string
+      firewall_enabled?: boolean
+    },
+  ) => request<VMDetail>(`/api/v1/vms/${vmid}`, { method: 'PUT', body: JSON.stringify(input) }),
   deleteNode: (hostname: string) =>
     request<{ status: string }>(`/api/v1/nodes/${encodeURIComponent(hostname)}`, { method: 'DELETE' }),
   refreshNode: (hostname: string) =>
