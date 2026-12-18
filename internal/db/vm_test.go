@@ -132,3 +132,40 @@ func TestSnapshotCloneTemplate(t *testing.T) {
 		t.Fatalf("convert balik: %+v err=%v", back.VM, err)
 	}
 }
+
+func TestVMCloudInitPasswordDNSRoundtrip(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "vm.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	ctx := context.Background()
+
+	st, err := store.CreateStorage(ctx, "local", "dir", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	detail, err := store.CreateVM(ctx, NewVM{
+		Name: "vm-cloudinit", Cores: 1, MemoryMB: 512, BIOS: "seabios", BootOrder: "disk",
+		Disks: []NewDisk{{StorageID: st.ID, Bus: "virtio", SizeGB: 1, Format: "qcow2"}},
+		CloudInit: &VMCloudInit{
+			User: "ubuntu", SSHKeys: "ssh-ed25519 AAAA kunci", IPConfig: "ip=10.0.0.5/24,gw=10.0.0.1",
+			Nameserver: "1.1.1.1", DNSDomain: "example.local", Password: "rahasia123", Packages: "htop",
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := store.GetVM(ctx, detail.VM.VMID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.CloudInit == nil || got.CloudInit.Password != "rahasia123" || got.CloudInit.DNSDomain != "example.local" {
+		t.Fatalf("cloud-init roundtrip meleset: %+v", got.CloudInit)
+	}
+	if got.CloudInit.User != "ubuntu" || got.CloudInit.IPConfig != "ip=10.0.0.5/24,gw=10.0.0.1" || got.CloudInit.Nameserver != "1.1.1.1" {
+		t.Fatalf("field cloud-init lain berubah: %+v", got.CloudInit)
+	}
+}

@@ -150,8 +150,8 @@ func (s *Store) CloneVM(ctx context.Context, sourceVMID int, newName string, tar
 	}
 	if src.CloudInit != nil {
 		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO vm_cloudinit(vm_id, user, sshkeys, ipconfig, nameserver, packages) VALUES (?, ?, ?, ?, ?, ?)`,
-			newID, src.CloudInit.User, src.CloudInit.SSHKeys, src.CloudInit.IPConfig, src.CloudInit.Nameserver, src.CloudInit.Packages); err != nil {
+			`INSERT INTO vm_cloudinit(vm_id, user, password, sshkeys, ipconfig, nameserver, dns_domain, packages) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			newID, src.CloudInit.User, src.CloudInit.Password, src.CloudInit.SSHKeys, src.CloudInit.IPConfig, src.CloudInit.Nameserver, src.CloudInit.DNSDomain, src.CloudInit.Packages); err != nil {
 			return VMDetail{}, err
 		}
 	}
