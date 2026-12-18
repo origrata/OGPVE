@@ -945,6 +945,9 @@ async function createVM() {
     showCreateModal.value = false
     form.name = ''
     resetCloudInitForm()
+    // ISO sudah dikonsumsi VM pertama: bersihkan supaya modal berikutnya
+    // tidak menampilkan ISO terpilih dengan boot order "Disk saja".
+    form.install_iso_id = null
     form.boot_order = 'disk'
     bootOrderTouched.value = false
     selected.value = detail
