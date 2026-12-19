@@ -653,3 +653,40 @@ func TestImportURLNotQueueableViaGenericTasks(t *testing.T) {
 		t.Fatalf("antre via /tasks generik -> %d, harap 400 (hanya endpoint khusus yang boleh)", rec.Code)
 	}
 }
+
+func TestVMCloudInitAutoinstallRoundTrip(t *testing.T) {
+	h := testServer(t, "http://127.0.0.1:9")
+	cookie := loginCookie(t, h, "admin", "benar")
+	storagePath := filepath.Join(t.TempDir(), "pool")
+	rec := doJSON(t, h, cookie, http.MethodPost, "/api/v1/storages",
+		`{"name":"local","type":"dir","path":"`+storagePath+`"}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("buat storage -> %d %s", rec.Code, rec.Body.String())
+	}
+	var st db.Storage
+	if err := json.Unmarshal(rec.Body.Bytes(), &st); err != nil {
+		t.Fatal(err)
+	}
+	rec = doJSON(t, h, cookie, http.MethodPost, "/api/v1/vms",
+		`{"name":"vm-auto","cores":1,"memory_mb":512,"bios":"ovmf","boot_order":"disk",`+
+			`"disks":[{"storage_id":`+itoa64(st.ID)+`,"bus":"virtio","size_gb":1,"format":"raw"}],`+
+			`"nics":[{"bridge":"vmbr0"}],`+
+			`"cloudinit":{"user":"ubuntu","password":"rahasia123","autoinstall":true}}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create VM autoinstall -> %d %s", rec.Code, rec.Body.String())
+	}
+	var detail db.VMDetail
+	if err := json.Unmarshal(rec.Body.Bytes(), &detail); err != nil {
+		t.Fatal(err)
+	}
+	if detail.CloudInit == nil || !detail.CloudInit.Autoinstall {
+		t.Fatalf("autoinstall tidak tersimpan: %+v", detail.CloudInit)
+	}
+	rec = doJSON(t, h, cookie, http.MethodGet, "/api/v1/vms/100", "")
+	if err := json.Unmarshal(rec.Body.Bytes(), &detail); err != nil {
+		t.Fatal(err)
+	}
+	if detail.CloudInit == nil || !detail.CloudInit.Autoinstall {
+		t.Fatalf("autoinstall tidak terbaca ulang: %+v", detail.CloudInit)
+	}
+}

@@ -1,0 +1,1 @@
+ALTER TABLE vm_cloudinit ADD COLUMN autoinstall INTEGER NOT NULL DEFAULT 0;
