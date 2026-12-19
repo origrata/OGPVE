@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"flag"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -24,6 +25,9 @@ import (
 	"ogpve/internal/task"
 )
 
+// version disuntik CI saat rilis: -ldflags "-X main.version=v0.1.0"
+var version = "dev"
+
 func main() {
 	defaults := config.AgentDefaults()
 	listen := flag.String("listen", defaults.Listen, "alamat dengar HTTP agent (env OGPVE_AGENT_LISTEN)")
@@ -33,7 +37,13 @@ func main() {
 	runDir := flag.String("run-dir", envOr("OGPVE_QEMU_RUN_DIR", "/run/ogpve/qemu"), "folder pidfile/socket QMP/log qemu (env OGPVE_QEMU_RUN_DIR)")
 	ovmfCode := flag.String("ovmf-code", envOr("OGPVE_OVMF_CODE", ""), "path OVMF_CODE.fd (kosong = kandidat distro)")
 	ovmfVars := flag.String("ovmf-vars", envOr("OGPVE_OVMF_VARS", ""), "path template OVMF_VARS.fd (kosong = kandidat distro)")
+	showVersion := flag.Bool("version", false, "cetak versi lalu keluar")
 	flag.Parse()
+
+	if *showVersion {
+		fmt.Println(version)
+		return
+	}
 
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	opts := nodeinfo.Options{DiskPath: *diskPath, ScopeFile: *scopeFile}
@@ -129,7 +139,7 @@ func main() {
 		_ = server.Shutdown(shutdownCtx)
 	}()
 
-	logger.Info("ogpve-agent mulai", "listen", *listen, "scope_file", *scopeFile)
+	logger.Info("ogpve-agent mulai", "version", version, "listen", *listen, "scope_file", *scopeFile)
 	if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		logger.Error("agent berhenti", "error", err)
 		os.Exit(1)

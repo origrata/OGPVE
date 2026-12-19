@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"flag"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -18,6 +19,9 @@ import (
 	"ogpve/internal/webui"
 )
 
+// version disuntik CI saat rilis: -ldflags "-X main.version=v0.1.0"
+var version = "dev"
+
 func main() {
 	defaults := config.APIDefaults()
 	listen := flag.String("listen", defaults.Listen, "alamat dengar HTTP API (env OGPVE_API_LISTEN)")
@@ -25,7 +29,13 @@ func main() {
 	agentURL := flag.String("agent-url", defaults.AgentURL, "URL agent node lokal (env OGPVE_AGENT_URL)")
 	adminUser := flag.String("admin-user", envOr("OGPVE_ADMIN_USERNAME", "admin"), "username admin pertama (env OGPVE_ADMIN_USERNAME)")
 	adminPassword := flag.String("admin-password", os.Getenv("OGPVE_ADMIN_PASSWORD"), "password admin pertama; kosong = digenerate acak dan dicetak sekali di log (env OGPVE_ADMIN_PASSWORD)")
+	showVersion := flag.Bool("version", false, "cetak versi lalu keluar")
 	flag.Parse()
+
+	if *showVersion {
+		fmt.Println(version)
+		return
+	}
 
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 
@@ -72,7 +82,7 @@ func main() {
 		_ = server.Shutdown(shutdownCtx)
 	}()
 
-	logger.Info("ogpve-api mulai", "listen", *listen, "db", *dbPath, "agent_url", *agentURL)
+	logger.Info("ogpve-api mulai", "version", version, "listen", *listen, "db", *dbPath, "agent_url", *agentURL)
 	if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		logger.Error("api berhenti", "error", err)
 		os.Exit(1)
