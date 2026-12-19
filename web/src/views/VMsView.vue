@@ -98,8 +98,12 @@ async function submitResizeDisk() {
   try {
     await api.resizeDisk(selected.value.vm.vmid, resizeDiskId.value, resizeSize.value)
     showResizeModal.value = false
-    selected.value = await api.getVM(selected.value.vm.vmid)
     message.success(`Ukuran disk diubah ke ${resizeSize.value} GB`)
+    try {
+      selected.value = await api.getVM(selected.value.vm.vmid)
+    } catch {
+      // Resize sudah sukses; gagal muat ulang hanya soal tampilan.
+    }
   } catch (e) {
     message.error(e instanceof Error ? e.message : 'Gagal mengubah ukuran disk')
   } finally {
@@ -1284,7 +1288,7 @@ onMounted(() => void loadAll())
       <template #footer>
         <n-space justify="end">
           <n-button :disabled="resizing" @click="showResizeModal = false">Batal</n-button>
-          <n-button type="primary" :loading="resizing" @click="submitResizeDisk">Simpan</n-button>
+          <n-button type="primary" :loading="resizing" :disabled="resizeSize <= resizeCurrent" @click="submitResizeDisk">Simpan</n-button>
         </n-space>
       </template>
     </n-modal>
