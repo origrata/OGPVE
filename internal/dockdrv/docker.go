@@ -24,6 +24,7 @@ type Client struct {
 	baseURL    string
 	http       *http.Client
 	socketPath string
+	dialRaw    func(ctx context.Context) (net.Conn, error)
 }
 
 // NewClient membuat klien produksi yang berbicara lewat unix socket.
@@ -42,12 +43,28 @@ func NewClient(socketPath string) *Client {
 			return d.DialContext(ctx, "unix", socketPath)
 		},
 	}
-	return &Client{baseURL: "http://docker", http: &http.Client{Transport: tr}, socketPath: socketPath}
+	return &Client{
+		baseURL: "http://docker", http: &http.Client{Transport: tr}, socketPath: socketPath,
+		dialRaw: func(ctx context.Context) (net.Conn, error) {
+			var d net.Dialer
+			return d.DialContext(ctx, "unix", socketPath)
+		},
+	}
 }
 
 // NewClientWithHTTP membuat klien untuk test (baseURL httptest).
 func NewClientWithHTTP(baseURL string, hc *http.Client) *Client {
-	return &Client{baseURL: baseURL, http: hc}
+	host := baseURL
+	if i := strings.Index(host, "://"); i >= 0 {
+		host = host[i+3:]
+	}
+	return &Client{
+		baseURL: baseURL, http: hc,
+		dialRaw: func(ctx context.Context) (net.Conn, error) {
+			var d net.Dialer
+			return d.DialContext(ctx, "tcp", host)
+		},
+	}
 }
 
 // SocketPath melaporkan path socket yang dipakai (untuk logging/diagnostik).
@@ -381,4 +398,94 @@ func demuxStdcopy(r io.Reader) (string, error) {
 		}
 	}
 	return sb.String(), nil
+}
+
+// ExecSession adalah sesi exec interaktif yang sudah ter-hijack.
+type ExecSession struct {
+	Conn   net.Conn
+	ExecID string
+	client *Client
+}
+
+// Resize mengubah ukuran terminal exec (h=tinggi baris, w=lebar kolom).
+func (s *ExecSession) Resize(ctx context.Context, h, w int) error {
+	return s.client.postAction(ctx, "exec resize",
+		fmt.Sprintf("/exec/%s/resize?h=%d&w=%d", url.PathEscape(s.ExecID), h, w))
+}
+
+type bufferedConn struct {
+	net.Conn
+	r *bufio.Reader
+}
+
+func (b *bufferedConn) Read(p []byte) (int, error) { return b.r.Read(p) }
+
+// ExecAttach membuat exec interaktif (TTY) dan mengembalikan koneksi stream
+// mentahnya untuk dijembatani ke WebSocket console.
+func (c *Client) ExecAttach(ctx context.Context, containerID string, cmd []string) (*ExecSession, error) {
+	createBody := map[string]any{
+		"AttachStdin": true, "AttachStdout": true, "AttachStderr": true,
+		"Tty": true, "Cmd": cmd,
+	}
+	raw, err := json.Marshal(createBody)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
+		c.baseURL+"/containers/"+url.PathEscape(containerID)+"/exec", strings.NewReader(string(raw)))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	respBody, status, err := c.do(req)
+	if err != nil {
+		return nil, fmt.Errorf("exec create: %w", err)
+	}
+	if status < 200 || status >= 300 {
+		return nil, httpErr("exec create", status, respBody)
+	}
+	var created struct {
+		ID string `json:"Id"`
+	}
+	if err := json.Unmarshal(respBody, &created); err != nil || created.ID == "" {
+		return nil, fmt.Errorf("parse exec create: %v", err)
+	}
+
+	if c.dialRaw == nil {
+		return nil, fmt.Errorf("dial mentah tidak terkonfigurasi")
+	}
+	conn, err := c.dialRaw(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("dial exec: %w", err)
+	}
+	startBody, _ := json.Marshal(map[string]any{"Detach": false, "Tty": true})
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "POST /exec/%s/start HTTP/1.1\r\nHost: docker\r\nContent-Type: application/json\r\nConnection: Upgrade\r\nUpgrade: tcp\r\nContent-Length: %d\r\n\r\n%s",
+		url.PathEscape(created.ID), len(startBody), startBody)
+	if _, err := conn.Write([]byte(sb.String())); err != nil {
+		conn.Close()
+		return nil, fmt.Errorf("tulis exec start: %w", err)
+	}
+	br := bufio.NewReader(conn)
+	statusLine, err := br.ReadString('\n')
+	if err != nil {
+		conn.Close()
+		return nil, fmt.Errorf("baca respons exec start: %w", err)
+	}
+	if !strings.Contains(statusLine, "101") {
+		rest, _ := io.ReadAll(io.LimitReader(br, 512))
+		conn.Close()
+		return nil, fmt.Errorf("exec start ditolak: %s %s", strings.TrimSpace(statusLine), strings.TrimSpace(string(rest)))
+	}
+	for {
+		line, err := br.ReadString('\n')
+		if err != nil {
+			conn.Close()
+			return nil, fmt.Errorf("baca header exec start: %w", err)
+		}
+		if line == "\r\n" || line == "\n" {
+			break
+		}
+	}
+	return &ExecSession{Conn: &bufferedConn{Conn: conn, r: br}, ExecID: created.ID, client: c}, nil
 }

@@ -53,7 +53,9 @@ func main() {
 		writeJSON(w, http.StatusOK, nodeinfo.Collect(opts))
 	})
 	mux.HandleFunc("GET /v1/vms/{vmid}/console", consoleHandler)
-	mux.HandleFunc("GET /v1/containers/{ctid}/console", containerConsoleHandler)
+	mux.HandleFunc("GET /v1/containers/{ctid}/console", func(w http.ResponseWriter, r *http.Request) {
+		containerConsoleHandler(store, w, r)
+	})
 
 	server := &http.Server{Addr: *listen, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)

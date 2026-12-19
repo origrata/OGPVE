@@ -229,3 +229,53 @@ func TestSocketPathResolution(t *testing.T) {
 		t.Fatalf("explicit socket = %q", got)
 	}
 }
+
+func TestExecAttachHijack(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/containers/abc/exec", func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"Id":"exec1"}`))
+	})
+	mux.HandleFunc("/exec/exec1/start", func(w http.ResponseWriter, r *http.Request) {
+		hj, ok := w.(http.Hijacker)
+		if !ok {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		conn, bufrw, err := hj.Hijack()
+		if err != nil {
+			return
+		}
+		bufrw.WriteString("HTTP/1.1 101 UPGRADED\r\nContent-Type: application/vnd.docker.raw-stream\r\nUpgrade: tcp\r\n\r\nhello-from-container")
+		bufrw.Flush()
+		conn.Close()
+	})
+	mux.HandleFunc("/exec/exec1/resize", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("h") != "24" || r.URL.Query().Get("w") != "80" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	sess, err := testClient(srv).ExecAttach(context.Background(), "abc", []string{"/bin/sh"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sess.Conn.Close()
+	buf := make([]byte, 64)
+	n, err := sess.Conn.Read(buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(buf[:n]) != "hello-from-container" {
+		t.Fatalf("stream = %q", buf[:n])
+	}
+	if sess.ExecID != "exec1" {
+		t.Fatalf("ExecID = %q", sess.ExecID)
+	}
+	if err := sess.Resize(context.Background(), 24, 80); err != nil {
+		t.Fatal(err)
+	}
+}
