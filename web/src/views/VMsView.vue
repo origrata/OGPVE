@@ -28,10 +28,12 @@ import {
 import Swal from 'sweetalert2'
 import AppLayout from '../layouts/AppLayout.vue'
 import AppIcon from '../components/AppIcon.vue'
+import { useAuthStore } from '../stores/auth'
 import { api, type Backup, type BackupSchedule, type FirewallRule, type MetricPoint, type Storage, type StorageFile, type Task, type VM, type VMCreateInput, type VMDetail, type VMDisk, type VMSnapshot } from '../api/client'
 
 const dialog = useDialog()
 const message = useMessage()
+const auth = useAuthStore()
 const router = useRouter()
 
 const vms = ref<VM[]>([])
@@ -1443,7 +1445,7 @@ onMounted(() => void loadAll())
           <div v-for="d in selected.disks" :key="d.id" style="display: flex; align-items: center; gap: 8px">
             <span>{{ d.bus === 'ide' && d.readonly ? `CD-ROM ${d.filename}` : `${d.bus}${d.position} ${d.size_gb}G ${d.format}` }}</span>
             <n-button
-              v-if="!d.readonly"
+              v-if="!d.readonly && auth.user?.role === 'administrator'"
               size="tiny"
               @click="openResizeDisk(d)"
             >
