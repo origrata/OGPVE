@@ -62,6 +62,15 @@ jobs:
         run: |
           ./deploy/install.sh --with-docker --dry-run --force-os 2>&1 | grep -q "docker.io"
           ./deploy/install.sh --with-docker --dry-run --force-os 2>&1 | grep -q "usermod -aG docker"
+      - name: Verifikasi daftar paket installer tersedia di resolute
+        run: |
+          # Pin regresi: installer gagal di Ubuntu 26.04 nyata bila ada paket yang
+          # hilang/virtual di arsip resolute (preseden: qemu-kvm & qemu-bridge-helper).
+          pkgs=$(sed -n '/^PACKAGES=(/,/^)/p' deploy/install.sh | sed '1d;$d' | tr -s '[:space:]' ' ')
+          echo "Paket: $pkgs"
+          sudo apt-get update -y >/dev/null
+          sudo apt-get install -s -y $pkgs >/dev/null
+          echo "PACKAGES-RESOLUTE-OK"
       - name: go build
         run: |
           mkdir -p bin

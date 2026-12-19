@@ -75,8 +75,8 @@ sudo ./deploy/install.sh                                # tanpa bridge fisik (gu
 sudo ./deploy/install.sh --bridge-iface enp2s0f0        # konfirmasi interaktif dulu
 ```
 
-Installer bersifat idempotent: memasang paket host (`qemu-kvm`, `qemu-utils`,
-`qemu-bridge-helper`, `ovmf`, `genisoimage`, `lvm2`, `nfs-common`, …), membuat user sistem
+Installer bersifat idempotent: memasang paket host (`qemu-system-x86`, `qemu-utils`,
+`ovmf`, `genisoimage`, `lvm2`, `nfs-common`, …), membuat user sistem
 `ogpve` (grup `kvm`), direktori `/var/lib/ogpve/{data,storage}` dan `/etc/ogpve`,
 memasang binary ke `/usr/local/bin`, unit systemd `ogpve-agent` + `ogpve-api`
 (API di `0.0.0.0:8006`, agent loopback `127.0.0.1:8081`), ACL `allow vmbr0` pada
@@ -120,9 +120,9 @@ per-VM (iptables) tanpa berjalan sebagai root penuh.
 ## Manual (alternatif installer)
 
 ```bash
-sudo apt update && sudo apt install -y qemu-kvm qemu-utils qemu-bridge-helper ovmf seabios \
+sudo apt update && sudo apt install -y qemu-system-x86 qemu-utils ovmf seabios \
   genisoimage cloud-image-utils cpu-checker lxc lxc-templates bridge-utils iproute2 iptables nftables socat \
-  lvm2 thin-provisioning-tools nfs-common open-iscsi apparmor-utils
+  lvm2 thin-provisioning-tools nfs-common open-iscsi apparmor-utils openssl ubuntu-advantage-tools
 # Container unprivileged: alokasi subuid/subgid user ogpve + izin veth ke bridge
 echo 'ogpve:100000:65536' | sudo tee -a /etc/subuid /etc/subgid
 echo 'ogpve veth vmbr0 10' | sudo tee -a /etc/lxc/lxc-usernet

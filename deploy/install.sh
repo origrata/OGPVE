@@ -232,8 +232,13 @@ if [[ -z "${API_UNIT}" ]]; then
 fi
 
 # ---------------------------------------------------------------- paket host
+# Catatan resolute (26.04): 'qemu-kvm' kini HANYA paket virtual (tanpa kandidat
+# instalasi) — pakai 'qemu-system-x86'. Biner qemu-bridge-helper
+# (/usr/lib/qemu/qemu-bridge-helper) dibundel paket 'qemu-system-common'
+# (dependensi qemu-system-x86); paket tersendiri 'qemu-bridge-helper' sudah tidak
+# ada di arsip resolute. Diverifikasi live: E2E guest 26.04 + apt-cache policy.
 PACKAGES=(
-  qemu-kvm qemu-utils qemu-bridge-helper ovmf seabios
+  qemu-system-x86 qemu-utils ovmf seabios
   genisoimage cloud-image-utils cpu-checker lxc lxc-templates
   bridge-utils iproute2 iptables nftables socat
   lvm2 thin-provisioning-tools nfs-common open-iscsi
