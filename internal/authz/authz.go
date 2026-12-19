@@ -18,10 +18,13 @@ const (
 	PrivSysAudit       Privilege = "Sys.Audit"
 
 	// VM / container
-	PrivVMAllocate         Privilege = "VM.Allocate"
-	PrivVMClone            Privilege = "VM.Clone"
-	PrivVMConfigOptions    Privilege = "VM.Config.Options"
-	PrivVMConfigDisk       Privilege = "VM.Config.Disk"
+	PrivVMAllocate      Privilege = "VM.Allocate"
+	PrivVMClone         Privilege = "VM.Clone"
+	PrivVMConfigOptions Privilege = "VM.Config.Options"
+	PrivVMConfigDisk    Privilege = "VM.Config.Disk"
+	// PrivVMConfigDiskResize khusus administrator: operator sengaja tidak
+	// memilikinya (resize disk adalah perubahan kapasitas yang sensitif).
+	PrivVMConfigDiskResize Privilege = "VM.Config.Disk.Resize"
 	PrivVMConfigNetwork    Privilege = "VM.Config.Network"
 	PrivVMPowerMgmt        Privilege = "VM.PowerMgmt"
 	PrivVMConsole          Privilege = "VM.Console"
@@ -47,7 +50,7 @@ const (
 // AllPrivileges adalah daftar semua privilege (untuk UI/dokumentasi).
 var AllPrivileges = []Privilege{
 	PrivVMAudit, PrivDatastoreAudit, PrivSysAudit,
-	PrivVMAllocate, PrivVMClone, PrivVMConfigOptions, PrivVMConfigDisk, PrivVMConfigNetwork,
+	PrivVMAllocate, PrivVMClone, PrivVMConfigOptions, PrivVMConfigDisk, PrivVMConfigNetwork, PrivVMConfigDiskResize,
 	PrivVMPowerMgmt, PrivVMConsole, PrivVMDelete, PrivVMSnapshot, PrivVMSnapshotRollback, PrivVMBackup,
 	PrivDatastoreAllocate, PrivUserModify,
 }
@@ -58,7 +61,7 @@ var operatorPrivileges = append(append([]Privilege{}, auditPrivileges...),
 	PrivVMAllocate, PrivVMClone, PrivVMConfigOptions, PrivVMConfigDisk, PrivVMConfigNetwork,
 	PrivVMPowerMgmt, PrivVMConsole, PrivVMSnapshot, PrivVMSnapshotRollback, PrivVMBackup,
 	PrivDatastoreAllocate,
-	// Operator sengaja TIDAK punya VM.Delete dan User.Modify.
+	// Operator sengaja TIDAK punya VM.Delete, User.Modify, dan VM.Config.Disk.Resize.
 )
 
 // Roles memetakan nama role -> privilege-nya. Administrator memakai wildcard "*".

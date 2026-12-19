@@ -57,6 +57,12 @@ func TestRoles(t *testing.T) {
 	if Has(RoleOperator, PrivVMDelete) || Has(RoleOperator, PrivUserModify) {
 		t.Fatal("operator tidak boleh delete VM / kelola user")
 	}
+	if !Has(RoleAdministrator, PrivVMConfigDiskResize) {
+		t.Fatal("administrator harus bisa resize disk")
+	}
+	if Has(RoleOperator, PrivVMConfigDiskResize) || Has(RoleViewer, PrivVMConfigDiskResize) {
+		t.Fatal("operator/viewer tidak boleh resize disk (khusus administrator)")
+	}
 	if Has("role-hantu", PrivVMAudit) {
 		t.Fatal("role tak dikenal tidak boleh punya privilege apa pun")
 	}

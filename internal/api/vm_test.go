@@ -1051,3 +1051,54 @@ func TestResizeDiskOnlineEndpoint(t *testing.T) {
 		t.Fatalf("resize kedua saat task aktif -> %d, harap 409", rec.Code)
 	}
 }
+
+func TestResizeDiskForbiddenForOperator(t *testing.T) {
+	store, err := db.Open(filepath.Join(t.TempDir(), "api.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	hash, err := auth.HashPassword("benar")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CreateUser(context.Background(), "admin", hash, "administrator"); err != nil {
+		t.Fatal(err)
+	}
+	opHash, err := auth.HashPassword("operator123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CreateUser(context.Background(), "operator1", opHash, "operator"); err != nil {
+		t.Fatal(err)
+	}
+	h := NewServer(store, "http://127.0.0.1:9", nil, nil).Handler()
+	adminCookie := loginCookie(t, h, "admin", "benar")
+	opCookie := loginCookie(t, h, "operator1", "operator123")
+
+	storagePath := filepath.Join(t.TempDir(), "pool")
+	rec := doJSON(t, h, adminCookie, http.MethodPost, "/api/v1/storages",
+		`{"name":"local","type":"dir","path":"`+storagePath+`"}`)
+	var st db.Storage
+	if err := json.Unmarshal(rec.Body.Bytes(), &st); err != nil {
+		t.Fatal(err)
+	}
+	rec = doJSON(t, h, adminCookie, http.MethodPost, "/api/v1/vms",
+		`{"name":"vm-rbac","cores":1,"memory_mb":512,"bios":"seabios","boot_order":"disk",`+
+			`"disks":[{"storage_id":`+itoa64(st.ID)+`,"bus":"virtio","size_gb":10,"format":"raw"}],`+
+			`"nics":[{"bridge":"vmbr0"}]}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create VM -> %d %s", rec.Code, rec.Body.String())
+	}
+	var detail db.VMDetail
+	if err := json.Unmarshal(rec.Body.Bytes(), &detail); err != nil {
+		t.Fatal(err)
+	}
+	url := "/api/v1/vms/" + itoa64(int64(detail.VM.VMID)) + "/disks/" + itoa64(detail.Disks[0].ID)
+	if rec := doJSON(t, h, opCookie, http.MethodPut, url, `{"size_gb":20}`); rec.Code != http.StatusForbidden {
+		t.Fatalf("resize sebagai operator -> %d, harap 403", rec.Code)
+	}
+	if rec := doJSON(t, h, adminCookie, http.MethodPut, url, `{"size_gb":20}`); rec.Code != http.StatusOK {
+		t.Fatalf("resize sebagai admin -> %d, harap 200 (%s)", rec.Code, rec.Body.String())
+	}
+}

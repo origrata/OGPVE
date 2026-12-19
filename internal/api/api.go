@@ -117,7 +117,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/v1/vms/{vmid}", s.requirePrivilege(authz.PrivVMConfigOptions, s.handleUpdateVM))
 	mux.HandleFunc("DELETE /api/v1/vms/{vmid}", s.requirePrivilege(authz.PrivVMDelete, s.handleDeleteVM))
 	mux.HandleFunc("POST /api/v1/vms/{vmid}/disks", s.requirePrivilege(authz.PrivVMConfigDisk, s.handleAddDisk))
-	mux.HandleFunc("PUT /api/v1/vms/{vmid}/disks/{diskId}", s.requirePrivilege(authz.PrivVMConfigDisk, s.handleResizeDisk))
+	mux.HandleFunc("PUT /api/v1/vms/{vmid}/disks/{diskId}", s.requirePrivilege(authz.PrivVMConfigDiskResize, s.handleResizeDisk))
 	mux.HandleFunc("DELETE /api/v1/vms/{vmid}/disks/{diskId}", s.requirePrivilege(authz.PrivVMConfigDisk, s.handleDeleteDisk))
 	mux.HandleFunc("POST /api/v1/vms/{vmid}/nics", s.requirePrivilege(authz.PrivVMConfigNetwork, s.handleAddNIC))
 	mux.HandleFunc("DELETE /api/v1/vms/{vmid}/nics/{nicId}", s.requirePrivilege(authz.PrivVMConfigNetwork, s.handleDeleteNIC))
