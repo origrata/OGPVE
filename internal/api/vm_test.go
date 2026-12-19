@@ -701,3 +701,26 @@ func TestVMCloudInitAutoinstallRoundTrip(t *testing.T) {
 		t.Fatalf("autoinstall tidak terbaca ulang: %+v", detail.CloudInit)
 	}
 }
+
+func TestCreateVMAutoinstallNeedsUserHTTP(t *testing.T) {
+	h := testServer(t, "http://127.0.0.1:9")
+	cookie := loginCookie(t, h, "admin", "benar")
+	storagePath := filepath.Join(t.TempDir(), "pool")
+	rec := doJSON(t, h, cookie, http.MethodPost, "/api/v1/storages",
+		`{"name":"local","type":"dir","path":"`+storagePath+`"}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("buat storage -> %d %s", rec.Code, rec.Body.String())
+	}
+	var st db.Storage
+	if err := json.Unmarshal(rec.Body.Bytes(), &st); err != nil {
+		t.Fatal(err)
+	}
+	rec = doJSON(t, h, cookie, http.MethodPost, "/api/v1/vms",
+		`{"name":"vm-auto-bad","cores":1,"memory_mb":512,"bios":"ovmf","boot_order":"disk",`+
+			`"disks":[{"storage_id":`+itoa64(st.ID)+`,"bus":"virtio","size_gb":1,"format":"raw"}],`+
+			`"nics":[{"bridge":"vmbr0"}],`+
+			`"cloudinit":{"user":"","autoinstall":true,"ipconfig":"dhcp","sshkeys":"","nameserver":"","packages":""}}`)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "autoinstall membutuhkan user") {
+		t.Fatalf("autoinstall tanpa user -> %d %s, harap 400", rec.Code, rec.Body.String())
+	}
+}

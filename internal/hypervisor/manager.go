@@ -222,7 +222,7 @@ func (m *Manager) ensureUEFIVars(detail db.VMDetail, storages map[int64]db.Stora
 // Mengembalikan path ISO; kosong bila VM tidak memakainya.
 func (m *Manager) prepareCloudInit(tc *task.Context, detail db.VMDetail) (string, error) {
 	ci := detail.CloudInit
-	if ci == nil || (ci.User == "" && ci.Password == "" && ci.SSHKeys == "" && ci.IPConfig == "" && ci.Nameserver == "" && ci.DNSDomain == "" && ci.Packages == "") {
+	if ci == nil || (ci.User == "" && ci.Password == "" && ci.SSHKeys == "" && ci.IPConfig == "" && ci.Nameserver == "" && ci.DNSDomain == "" && ci.Packages == "" && !ci.Autoinstall) {
 		return "", nil
 	}
 	tool, err := exec.LookPath("genisoimage")
@@ -240,10 +240,14 @@ func (m *Manager) prepareCloudInit(tc *task.Context, detail db.VMDetail) (string
 		IPConfig: ci.IPConfig, Nameserver: ci.Nameserver, DNSDomain: ci.DNSDomain,
 		Packages: ci.Packages, Autoinstall: ci.Autoinstall,
 	}
-	if ci.Password != "" {
-		// Kegagalan hash hanya menghilangkan baris password dari blok
-		// autoinstall; user-data biasa tetap ditulis seperti biasa.
-		cfg.PasswordHash, _ = cloudinit.HashPassword(ci.Password)
+	if ci.Autoinstall && ci.Password != "" {
+		// Gagal hash = install autoinstall pasti gagal di guest; gagalkan
+		// start di sini dengan pesan jelas (sejajar fail-fast tool ISO).
+		hash, err := cloudinit.HashPassword(ci.Password)
+		if err != nil {
+			return "", fmt.Errorf("hash sandi autoinstall gagal: %w", err)
+		}
+		cfg.PasswordHash = hash
 	}
 	if err := cloudinit.GenerateISO(cfg, tool, outPath); err != nil {
 		return "", err

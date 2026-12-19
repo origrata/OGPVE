@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -32,8 +33,13 @@ type Config struct {
 }
 
 // HashPassword menghitung hash SHA512-crypt ($6$) lewat `openssl passwd -6`
-// dengan salt acak; dipakai blok autoinstall subiquity.
+// dengan salt acak; dipakai blok autoinstall subiquity. Sandi berisi baris
+// baru ditolak: `openssl passwd -stdin` akan me-hash tiap baris menjadi
+// banyak hash yang tidak valid sebagai satu sandi.
 func HashPassword(plaintext string) (string, error) {
+	if strings.ContainsAny(plaintext, "\n\r") {
+		return "", errors.New("sandi tidak boleh mengandung baris baru")
+	}
 	bin, err := exec.LookPath("openssl")
 	if err != nil {
 		return "", err

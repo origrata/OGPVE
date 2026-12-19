@@ -223,3 +223,13 @@ func TestHashPassword(t *testing.T) {
 		t.Fatal("hash cocok dengan sandi yang salah")
 	}
 }
+
+func TestHashPasswordRejectsNewlineAndMissingOpenSSL(t *testing.T) {
+	if _, err := HashPassword("satu\ndua"); err == nil {
+		t.Fatal("sandi berbaris baru harus ditolak")
+	}
+	t.Setenv("PATH", "")
+	if _, err := HashPassword("rahasia123"); err == nil {
+		t.Fatal("tanpa openssl di PATH harus error (bukan hash kosong diam-diam)")
+	}
+}
