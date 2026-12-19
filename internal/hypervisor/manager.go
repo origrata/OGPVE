@@ -84,6 +84,7 @@ func (m *Manager) Handlers() map[string]task.Handler {
 		"vm.restore":           m.handleRestore,
 		"vm.firewall":          m.handleFirewallApply,
 		"storage.import-url":   m.handleImportURL,
+		"vm.disk.resize":       m.handleDiskResize,
 	}
 }
 
