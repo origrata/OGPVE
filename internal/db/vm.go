@@ -447,8 +447,13 @@ func (s *Store) DeleteDisk(ctx context.Context, vmid int, diskID int64) (VMDisk,
 	return *target, nil
 }
 
-// UpdateDiskSize memperbarui size_gb satu disk dan mengembalikan baris terbarui.
-func (s *Store) UpdateDiskSize(ctx context.Context, vmid int, diskID int64, sizeGB int) (VMDisk, error) {
+// ErrDiskSizeConflict menandai size_gb berubah sejak dibaca pemanggil
+// (update CAS gagal) pada UpdateDiskSize.
+var ErrDiskSizeConflict = errors.New("ukuran disk berubah sejak dibaca")
+
+// UpdateDiskSize memperbarui size_gb satu disk dengan CAS terhadap ukuran
+// lama yang diharapkan pemanggil; mengembalikan baris terbarui.
+func (s *Store) UpdateDiskSize(ctx context.Context, vmid int, diskID int64, expectedOldGB, newGB int) (VMDisk, error) {
 	detail, err := s.GetVM(ctx, vmid)
 	if err != nil {
 		return VMDisk{}, err
@@ -462,8 +467,12 @@ func (s *Store) UpdateDiskSize(ctx context.Context, vmid int, diskID int64, size
 	if !found {
 		return VMDisk{}, ErrNotFound
 	}
-	if _, err := s.DB.ExecContext(ctx, `UPDATE vm_disks SET size_gb = ? WHERE id = ?`, sizeGB, diskID); err != nil {
+	res, err := s.DB.ExecContext(ctx, `UPDATE vm_disks SET size_gb = ? WHERE id = ? AND size_gb = ?`, newGB, diskID, expectedOldGB)
+	if err != nil {
 		return VMDisk{}, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return VMDisk{}, ErrDiskSizeConflict
 	}
 	updated, err := s.GetVM(ctx, vmid)
 	if err != nil {

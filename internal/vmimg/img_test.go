@@ -36,3 +36,20 @@ func TestResizeRawAndQcow2(t *testing.T) {
 		t.Fatal("resize berkas tidak ada harus error")
 	}
 }
+
+func TestResizeQcow2Shrink(t *testing.T) {
+	if _, err := exec.LookPath("qemu-img"); err != nil {
+		t.Skip("qemu-img tidak ada")
+	}
+	dir := t.TempDir()
+	q := filepath.Join(dir, "d.qcow2")
+	if err := Create(q, "qcow2", 2); err != nil {
+		t.Fatal(err)
+	}
+	if err := Resize(q, "qcow2", 1); err != nil {
+		t.Fatalf("shrink qcow2 harus berhasil (rollback path): %v", err)
+	}
+	if got := VirtualSizeGib(q); got != 1 {
+		t.Fatalf("virtual setelah shrink = %d, harap 1", got)
+	}
+}

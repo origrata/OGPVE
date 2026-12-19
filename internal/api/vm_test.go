@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -813,5 +814,154 @@ func TestResizeDisk(t *testing.T) {
 	}
 	if err := store.SetVMStatus(context.Background(), vmid, "stopped"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestResizeDiskGuards(t *testing.T) {
+	h := testServer(t, "http://127.0.0.1:9")
+	cookie := loginCookie(t, h, "admin", "benar")
+	storagePath := filepath.Join(t.TempDir(), "pool")
+	rec := doJSON(t, h, cookie, http.MethodPost, "/api/v1/storages",
+		`{"name":"local","type":"dir","path":"`+storagePath+`"}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("buat storage -> %d %s", rec.Code, rec.Body.String())
+	}
+	var st db.Storage
+	if err := json.Unmarshal(rec.Body.Bytes(), &st); err != nil {
+		t.Fatal(err)
+	}
+
+	// VM dengan disk sistem qcow2 + CD-ROM ISO.
+	req := httptest.NewRequest(http.MethodPost,
+		"/api/v1/storages/"+itoa64(st.ID)+"/upload?filename=uji.iso&kind=iso", strings.NewReader("ISO-PALSU"))
+	req.AddCookie(cookie)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("upload iso -> %d %s", rec.Code, rec.Body.String())
+	}
+	var isoF db.StorageFile
+	if err := json.Unmarshal(rec.Body.Bytes(), &isoF); err != nil {
+		t.Fatal(err)
+	}
+	rec = doJSON(t, h, cookie, http.MethodPost, "/api/v1/vms",
+		`{"name":"vm-guard","cores":1,"memory_mb":512,"bios":"ovmf","boot_order":"cdrom;disk",`+
+			`"disks":[{"storage_id":`+itoa64(st.ID)+`,"bus":"virtio","size_gb":10,"format":"qcow2"},`+
+			`{"storage_id":`+itoa64(st.ID)+`,"bus":"ide","readonly":true,"source_file_id":`+itoa64(isoF.ID)+`}],`+
+			`"nics":[{"bridge":"vmbr0"}]}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create VM -> %d %s", rec.Code, rec.Body.String())
+	}
+	var detail db.VMDetail
+	if err := json.Unmarshal(rec.Body.Bytes(), &detail); err != nil {
+		t.Fatal(err)
+	}
+	vmid := detail.VM.VMID
+	var sysDisk, cdDisk db.VMDisk
+	for _, d := range detail.Disks {
+		if d.Readonly {
+			cdDisk = d
+		} else {
+			sysDisk = d
+		}
+	}
+	resize := func(id int64, size int) *httptest.ResponseRecorder {
+		return doJSON(t, h, cookie, http.MethodPut,
+			"/api/v1/vms/"+itoa64(int64(vmid))+"/disks/"+itoa64(id),
+			`{"size_gb":`+strconv.Itoa(size)+`}`)
+	}
+
+	// CD-ROM readonly ditolak.
+	if rec := resize(cdDisk.ID, 5); rec.Code != http.StatusBadRequest {
+		t.Fatalf("resize CD-ROM -> %d, harap 400", rec.Code)
+	}
+
+	// qcow2 HTTP grow + snapshot rollback self-heal.
+	diskPath := filepath.Join(storagePath, "images", strconv.Itoa(vmid), sysDisk.Filename)
+	if _, err := exec.LookPath("qemu-img"); err == nil {
+		if err := vmimg.SnapshotCreate(diskPath, "pre"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if rec := resize(sysDisk.ID, 20); rec.Code != http.StatusOK {
+		t.Fatalf("grow qcow2 10->20 -> %d %s", rec.Code, rec.Body.String())
+	}
+	if _, err := exec.LookPath("qemu-img"); err == nil {
+		if err := vmimg.SnapshotApply(diskPath, "pre"); err != nil {
+			t.Fatal(err)
+		}
+		if got := vmimg.VirtualSizeGib(diskPath); got != 10 {
+			t.Fatalf("virtual pasca snapshot-apply = %d, harap 10 (prasyarat test)", got)
+		}
+		// DB masih 20; resize ke 15 harus self-heal (DB->aktual 10) lalu tumbuh ke 15.
+		if rec := resize(sysDisk.ID, 15); rec.Code != http.StatusOK {
+			t.Fatalf("resize pasca snapshot-apply -> %d %s, harap 200 self-heal", rec.Code, rec.Body.String())
+		}
+		if got := vmimg.VirtualSizeGib(diskPath); got != 15 {
+			t.Fatalf("virtual akhir = %d, harap 15", got)
+		}
+	}
+}
+
+func TestResizeDiskRollbackOnDBFailure(t *testing.T) {
+	store, err := db.Open(filepath.Join(t.TempDir(), "api.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	hash, err := auth.HashPassword("benar")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CreateUser(context.Background(), "admin", hash, "administrator"); err != nil {
+		t.Fatal(err)
+	}
+	srv := NewServer(store, "http://127.0.0.1:9", nil, nil)
+	h := srv.Handler()
+	cookie := loginCookie(t, h, "admin", "benar")
+	storagePath := filepath.Join(t.TempDir(), "pool")
+	rec := doJSON(t, h, cookie, http.MethodPost, "/api/v1/storages",
+		`{"name":"local","type":"dir","path":"`+storagePath+`"}`)
+	var st db.Storage
+	if err := json.Unmarshal(rec.Body.Bytes(), &st); err != nil {
+		t.Fatal(err)
+	}
+	rec = doJSON(t, h, cookie, http.MethodPost, "/api/v1/vms",
+		`{"name":"vm-rb","cores":1,"memory_mb":512,"bios":"seabios","boot_order":"disk",`+
+			`"disks":[{"storage_id":`+itoa64(st.ID)+`,"bus":"virtio","size_gb":10,"format":"qcow2"}],`+
+			`"nics":[{"bridge":"vmbr0"}]}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create VM -> %d %s", rec.Code, rec.Body.String())
+	}
+	var detail db.VMDetail
+	if err := json.Unmarshal(rec.Body.Bytes(), &detail); err != nil {
+		t.Fatal(err)
+	}
+	vmid := detail.VM.VMID
+	diskID := detail.Disks[0].ID
+	diskPath := filepath.Join(storagePath, "images", strconv.Itoa(vmid), detail.Disks[0].Filename)
+
+	// Kegagalan DB setelah berkas ter-resize -> rollback berkas ke 10G, DB tetap 10.
+	srv.updateDiskSizeFn = func(ctx context.Context, vmid int, diskID int64, expectedOldGB, newGB int) (db.VMDisk, error) {
+		return db.VMDisk{}, errors.New("injeksi kegagalan DB")
+	}
+	if _, err := exec.LookPath("qemu-img"); err != nil {
+		t.Skip("butuh qemu-img untuk kaki qcow2")
+	}
+	rec = doJSON(t, h, cookie, http.MethodPut,
+		"/api/v1/vms/"+itoa64(int64(vmid))+"/disks/"+itoa64(diskID), `{"size_gb":20}`)
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("resize dengan DB gagal -> %d, harap 500 (%s)", rec.Code, rec.Body.String())
+	}
+	if got := vmimg.VirtualSizeGib(diskPath); got != 10 {
+		t.Fatalf("berkas setelah rollback = %dG, harap 10G", got)
+	}
+	rec = doJSON(t, h, cookie, http.MethodGet, "/api/v1/vms/"+itoa64(int64(vmid)), "")
+	var after db.VMDetail
+	if err := json.Unmarshal(rec.Body.Bytes(), &after); err != nil {
+		t.Fatal(err)
+	}
+	if after.Disks[0].SizeGB != 10 {
+		t.Fatalf("DB berubah saat gagal: %d", after.Disks[0].SizeGB)
 	}
 }

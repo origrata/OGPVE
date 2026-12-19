@@ -1,12 +1,15 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
+	"sync"
 
 	"ogpve/internal/db"
 	"ogpve/internal/qemu"
@@ -336,9 +339,48 @@ func (s *Server) handleAddDisk(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, disk)
 }
 
+// resizeLockFor mengembalikan mutex per-VM untuk serialisasi resize disk.
+func (s *Server) resizeLockFor(vmid int) *sync.Mutex {
+	mu, _ := s.resizeMus.LoadOrStore(vmid, &sync.Mutex{})
+	return mu.(*sync.Mutex)
+}
+
+// hasActiveVMLockTask melaporkan adanya task aktif (queued/running) pada
+// resource vm:<vmid> — penanda start/stop/clone yang sedang antre/berjalan.
+func (s *Server) hasActiveVMLockTask(ctx context.Context, vmid int) bool {
+	key := fmt.Sprintf("vm:%d", vmid)
+	for _, status := range []string{"queued", "running"} {
+		tasks, err := s.db.ListTasks(ctx, status, 200, 0)
+		if err != nil {
+			return false
+		}
+		for _, t := range tasks {
+			if t.ResourceKey != nil && *t.ResourceKey == key {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// actualDiskGiB membaca ukuran virtual aktual berkas disk dalam GiB
+// (dibulatkan ke atas); 0 bila tidak terbaca.
+func actualDiskGiB(path, format string) int {
+	if format == "raw" {
+		info, err := os.Stat(path)
+		if err != nil {
+			return 0
+		}
+		return int((info.Size() + (1<<30 - 1)) >> 30)
+	}
+	return vmimg.VirtualSizeGib(path)
+}
+
 // handleResizeDisk: PUT /api/v1/vms/{vmid}/disks/{diskId} {size_gb}
-// Memperbesar ukuran virtual disk (grow-only); VM harus berhenti dan disk
-// bukan CD-ROM. Berkas fisik di-resize lebih dulu, DB menyusul.
+// Memperbesar ukuran virtual disk (grow-only); VM harus berhenti (termasuk
+// tidak ada task start yang antre) dan disk bukan CD-ROM. Berkas fisik
+// di-resize lebih dulu, DB menyusul dengan CAS; drift ukuran aktual vs DB
+// (mis. pasca snapshot-apply) diselaraskan dulu ke ukuran aktual.
 func (s *Server) handleResizeDisk(w http.ResponseWriter, r *http.Request) {
 	vmid, ok := parseVMID(w, r)
 	if !ok {
@@ -348,6 +390,13 @@ func (s *Server) handleResizeDisk(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if _, ok := s.vmOr404(w, r, vmid); !ok {
+		return
+	}
+	mu := s.resizeLockFor(vmid)
+	mu.Lock()
+	defer mu.Unlock()
+
 	detail, ok := s.vmOr404(w, r, vmid)
 	if !ok {
 		return
@@ -381,30 +430,70 @@ func (s *Server) handleResizeDisk(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad_request", "disk readonly tidak bisa diubah ukurannya")
 		return
 	}
-	if in.SizeGB < disk.SizeGB {
-		writeError(w, http.StatusBadRequest, "bad_request",
-			fmt.Sprintf("ukuran baru harus lebih besar dari ukuran saat ini (%d GB)", disk.SizeGB))
-		return
-	}
-	if in.SizeGB == disk.SizeGB {
-		writeJSON(w, http.StatusOK, *disk)
-		return
-	}
 	st, err := s.db.GetStorage(r.Context(), disk.StorageID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal", "storage disk tidak ditemukan")
 		return
 	}
 	path := diskPathFor(st.Path, vmid, disk.Filename)
+
+	// Selaraskan drift DB vs ukuran aktual berkas (mis. snapshot-apply
+	// mengembalikan ukuran virtual tanpa menyentuh DB).
+	currentGB := disk.SizeGB
+	if actualGB := actualDiskGiB(path, disk.Format); actualGB > 0 && actualGB != currentGB {
+		if _, err := s.updateDiskSizeFn(r.Context(), vmid, diskID, currentGB, actualGB); err != nil {
+			s.logger.Warn("penyelarasan ukuran disk gagal", "error", err, "vmid", vmid, "disk_id", diskID)
+		} else {
+			s.logger.Info("ukuran disk diselaraskan ke berkas aktual", "vmid", vmid, "disk_id", diskID, "from_gb", currentGB, "to_gb", actualGB)
+			currentGB = actualGB
+		}
+	}
+
+	if in.SizeGB < currentGB {
+		writeError(w, http.StatusBadRequest, "bad_request",
+			fmt.Sprintf("ukuran baru harus lebih besar dari ukuran saat ini (%d GB)", currentGB))
+		return
+	}
+	if in.SizeGB == currentGB {
+		disk.SizeGB = currentGB
+		writeJSON(w, http.StatusOK, *disk)
+		return
+	}
+	// TOCTOU: start yang baru diantrekan di antara cek status dan resize
+	// berkas akan menahan lock berkas; periksa antrean + status sekali lagi
+	// tepat sebelum menyentuh berkas.
+	if s.hasActiveVMLockTask(r.Context(), vmid) {
+		writeError(w, http.StatusConflict, "vm_not_stopped", "VM sedang memiliki task aktif; coba lagi nanti")
+		return
+	}
+	if fresh, ok := s.vmOr404(w, r, vmid); !ok || fresh.VM.Status != "stopped" {
+		if ok {
+			writeError(w, http.StatusConflict, "vm_not_stopped", "VM harus berhenti untuk mengubah ukuran disk")
+		}
+		return
+	}
+
 	if err := vmimg.Resize(path, disk.Format, in.SizeGB); err != nil {
 		writeError(w, http.StatusInternalServerError, "disk_resize_failed", "gagal mengubah ukuran berkas disk: "+err.Error())
 		return
 	}
-	updated, err := s.db.UpdateDiskSize(r.Context(), vmid, diskID, in.SizeGB)
+	updated, err := s.updateDiskSizeFn(r.Context(), vmid, diskID, currentGB, in.SizeGB)
 	if err != nil {
-		s.logger.Error("update ukuran disk di DB gagal, coba rollback berkas", "error", err, "vmid", vmid, "disk_id", diskID)
-		if rbErr := vmimg.Resize(path, disk.Format, disk.SizeGB); rbErr != nil {
-			s.logger.Warn("rollback ukuran berkas disk gagal", "error", rbErr, "path", path)
+		s.logger.Error("update ukuran disk di DB gagal setelah berkas ter-resize", "error", err, "vmid", vmid, "disk_id", diskID)
+		if rbErr := vmimg.Resize(path, disk.Format, currentGB); rbErr != nil {
+			// Rollback gagal: selaraskan DB ke ukuran berkas aktual (baru)
+			// daripada meninggalkan drift yang diketahui.
+			if aligned, aErr := s.updateDiskSizeFn(r.Context(), vmid, diskID, currentGB, in.SizeGB); aErr == nil {
+				s.logger.Error("rollback resize gagal; DB diselaraskan ke ukuran berkas aktual", "error", rbErr, "vmid", vmid, "disk_id", diskID)
+				writeJSON(w, http.StatusOK, aligned)
+				return
+			} else {
+				s.logger.Error("penyelarasan DB ke ukuran aktual juga gagal", "error", aErr, "vmid", vmid, "disk_id", diskID)
+			}
+		}
+		if errors.Is(err, db.ErrDiskSizeConflict) {
+			writeError(w, http.StatusConflict, "size_conflict", "ukuran disk sedang diubah; coba lagi")
+			return
 		}
 		writeError(w, http.StatusInternalServerError, "internal", "gagal memperbarui ukuran disk")
 		return

@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"sync"
 	"time"
 
 	"ogpve/internal/agent"
@@ -29,6 +30,11 @@ type Server struct {
 	limiter  *loginLimiter
 	webFS    fs.FS // filesystem hasil build Vue (internal/webui/dist); boleh nil -> root JSON
 	mfaKey   []byte
+	// resizeMus: mutex per-VM untuk serialisasi resize disk dalam satu proses.
+	resizeMus sync.Map // int vmid -> *sync.Mutex
+	// updateDiskSizeFn adalah seam injeksi kegagalan DB pada handler resize
+	// (diisi NewServer dari store; test boleh menggantinya).
+	updateDiskSizeFn func(ctx context.Context, vmid int, diskID int64, expectedOldGB, newGB int) (db.VMDisk, error)
 }
 
 // NewServer membuat Server; db boleh nil hanya untuk test handler non-DB,
@@ -40,6 +46,7 @@ func NewServer(store *db.Store, agentURL string, logger *slog.Logger, webFS fs.F
 	return &Server{
 		db: store, agent: agent.NewClient(agentURL), agentURL: agentURL,
 		logger: logger, limiter: newLoginLimiter(), webFS: webFS,
+		updateDiskSizeFn: store.UpdateDiskSize,
 	}
 }
 

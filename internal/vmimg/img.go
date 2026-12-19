@@ -130,10 +130,24 @@ func runQemuImg(args ...string) error {
 
 // Resize mengubah ukuran virtual berkas disk yang sudah ada ke sizeGB GiB.
 // Berkas tidak ada adalah error (tidak pernah membuat berkas baru di sini).
+// Untuk qcow2, shrink otomatis memakai --shrink (rollback handler resize).
 func Resize(path, format string, sizeGB int) error {
+	if sizeGB <= 0 {
+		return fmt.Errorf("ukuran resize harus positif: %d", sizeGB)
+	}
 	switch format {
 	case "qcow2":
-		return runQemuImg("resize", path, fmt.Sprintf("%dG", sizeGB))
+		args := []string{"resize"}
+		if cur := VirtualSizeGib(path); cur > 0 && sizeGB < cur {
+			args = append(args, "--shrink")
+		} else if cur == 0 {
+			// qemu-img info gagal (berkas hilang/rusak): biarkan resize yang menilai.
+			if _, err := os.Stat(path); err != nil {
+				return err
+			}
+		}
+		args = append(args, path, fmt.Sprintf("%dG", sizeGB))
+		return runQemuImg(args...)
 	case "raw":
 		f, err := os.OpenFile(path, os.O_RDWR, 0)
 		if err != nil {
