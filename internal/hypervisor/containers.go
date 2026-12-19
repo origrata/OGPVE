@@ -9,6 +9,7 @@ import (
 	"strconv"
 
 	"ogpve/internal/db"
+	"ogpve/internal/dockdrv"
 	"ogpve/internal/lxcdrv"
 	"ogpve/internal/task"
 )
@@ -18,6 +19,8 @@ type ContainerManager struct {
 	Store  *db.Store
 	Logger *slog.Logger
 	Driver *lxcdrv.Driver
+	// Docker adalah klien Docker Engine API; nil = buat dari socket default.
+	Docker *dockdrv.Client
 }
 
 func (cm *ContainerManager) logger() *slog.Logger {
@@ -46,16 +49,22 @@ func (cm *ContainerManager) Handlers() map[string]task.Handler {
 }
 
 type ctCreateParams struct {
-	Name         string `json:"name"`
-	Distro       string `json:"distro,omitempty"`
-	Release      string `json:"release,omitempty"`
-	Arch         string `json:"arch,omitempty"`
-	StorageID    *int64 `json:"storage_id,omitempty"`
-	Cores        int    `json:"cores,omitempty"`
-	MemoryMB     int    `json:"memory_mb,omitempty"`
-	Bridge       string `json:"bridge,omitempty"`
-	Unprivileged *bool  `json:"unprivileged,omitempty"`
-	NodeID       string `json:"node_id,omitempty"` // hostname node tujuan; kosong = lokal
+	Name          string `json:"name"`
+	Distro        string `json:"distro,omitempty"`
+	Release       string `json:"release,omitempty"`
+	Arch          string `json:"arch,omitempty"`
+	StorageID     *int64 `json:"storage_id,omitempty"`
+	Cores         int    `json:"cores,omitempty"`
+	MemoryMB      int    `json:"memory_mb,omitempty"`
+	Bridge        string `json:"bridge,omitempty"`
+	Unprivileged  *bool  `json:"unprivileged,omitempty"`
+	NodeID        string `json:"node_id,omitempty"` // hostname node tujuan; kosong = lokal
+	Runtime       string `json:"runtime,omitempty"`
+	DockerImage   string `json:"docker_image,omitempty"`
+	DockerCommand string `json:"docker_command,omitempty"`
+	DockerEnv     string `json:"docker_env,omitempty"`
+	DockerPorts   string `json:"docker_ports,omitempty"`
+	DockerRestart string `json:"docker_restart,omitempty"`
 }
 
 type ctParams struct {
@@ -87,11 +96,16 @@ func (cm *ContainerManager) handleCreate(tc *task.Context) error {
 		Name: p.Name, Distro: p.Distro, Release: p.Release, Arch: p.Arch,
 		StorageID: p.StorageID, Cores: p.Cores, MemoryMB: p.MemoryMB,
 		Bridge: p.Bridge, Unprivileged: p.Unprivileged, UserID: userID, NodeID: p.NodeID,
+		Runtime: p.Runtime, DockerImage: p.DockerImage, DockerCommand: p.DockerCommand,
+		DockerEnv: p.DockerEnv, DockerPorts: p.DockerPorts, DockerRestart: p.DockerRestart,
 	})
 	if err != nil {
 		return fmt.Errorf("buat definisi container: %w", err)
 	}
 	_ = cm.Store.SetContainerStatus(ctx, c.CTID, "creating")
+	if c.Runtime == "docker" {
+		return cm.dockerCreate(tc, c)
+	}
 	fail := func(err error) error {
 		// container LXC mungkin sempat tercipta sebelum kegagalan (mis. pasca-create):
 		// hancurkan sisanya agar tidak ada container yatim di luar DB.
@@ -138,6 +152,9 @@ func (cm *ContainerManager) handleStart(tc *task.Context) error {
 	if err != nil {
 		return err
 	}
+	if c.Runtime == "docker" {
+		return cm.dockerStart(tc, c)
+	}
 	if c.Status == "running" {
 		return fmt.Errorf("container %d sudah berjalan", c.CTID)
 	}
@@ -157,6 +174,9 @@ func (cm *ContainerManager) lifecycle(tc *task.Context, action string) error {
 	c, ctx, err := cm.load(tc)
 	if err != nil {
 		return err
+	}
+	if c.Runtime == "docker" {
+		return cm.dockerLifecycle(tc, c, action)
 	}
 	name := lxcdrv.NameFor(c.CTID)
 	tc.Log("aksi %s pada container %d (%s)", action, c.CTID, c.Name)
@@ -185,6 +205,9 @@ func (cm *ContainerManager) handleDestroy(tc *task.Context) error {
 	c, ctx, err := cm.load(tc)
 	if err != nil {
 		return err
+	}
+	if c.Runtime == "docker" {
+		return cm.dockerDestroy(tc, c)
 	}
 	name := lxcdrv.NameFor(c.CTID)
 	rootfs := cm.rootfsPath(ctx, c)
@@ -233,6 +256,9 @@ func (cm *ContainerManager) loadSnapshotRow(tc *task.Context, p ctSnapshotParams
 	if err != nil {
 		return db.Container{}, db.CTSnapshot{}, ctx, fmt.Errorf("container %d tidak ditemukan: %w", p.CTID, err)
 	}
+	if c.Runtime == "docker" {
+		return c, db.CTSnapshot{}, ctx, errDockerUnsupported("snapshot container")
+	}
 	row, err := cm.Store.GetCTSnapshot(ctx, p.CTID, p.Name)
 	if err != nil {
 		return c, db.CTSnapshot{}, ctx, fmt.Errorf("snapshot %q pada container %d tidak ditemukan: %w", p.Name, p.CTID, err)
@@ -256,6 +282,9 @@ func (cm *ContainerManager) handleSnapshotCreate(tc *task.Context) error {
 	c, err := cm.Store.GetContainer(ctx, p.CTID)
 	if err != nil {
 		return fmt.Errorf("container %d tidak ditemukan: %w", p.CTID, err)
+	}
+	if c.Runtime == "docker" {
+		return errDockerUnsupported("snapshot container")
 	}
 	if err := requireCTStopped(c); err != nil {
 		return err
@@ -369,6 +398,9 @@ func (cm *ContainerManager) handleClone(tc *task.Context) error {
 	src, err := cm.Store.GetContainer(ctx, p.CTID)
 	if err != nil {
 		return fmt.Errorf("container %d tidak ditemukan: %w", p.CTID, err)
+	}
+	if src.Runtime == "docker" {
+		return errDockerUnsupported("clone container")
 	}
 	if err := requireCTStopped(src); err != nil {
 		return err
