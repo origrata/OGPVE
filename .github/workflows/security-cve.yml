@@ -34,7 +34,7 @@ jobs:
   track-ubuntu-cve:
     runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-python@v5
         with:
@@ -63,7 +63,7 @@ jobs:
     if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'push') }}
     runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - id: check
         run: echo "exists=$([ -f go.mod ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-go@v5
