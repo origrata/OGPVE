@@ -10,7 +10,9 @@ Install Ubuntu dari ISO di VM 100 tidak bisa dilanjutkan secara interaktif: TUI 
 ## Goals
 
 - Toggle "Autoinstall" pada konfigurasi cloud-init VM; bila aktif, user-data memuat blok `autoinstall` versi 1 yang diturunkan dari field existing (hostname, user, sandi ter-hash, SSH keys, packages).
-- VM yang di-boot dari ISO (atau cloud image yang menjalankan subiquity) terinstall tanpa intervensi; boot berikutnya normal dari disk terinstall.
+- VM yang di-boot dari ISO (atau cloud image yang menjalankan subiquity) terinstall dari seed tersebut; boot berikutnya normal dari disk terinstall.
+
+**Keterbatasan diketahui (hasil E2E 2026-12-19, direvisi dari goal awal "tanpa intervensi"):** subiquity tetap meminta konfirmasi satu kali (*"Continue with autoinstall? (yes|no)"*) kecuali token `autoinstall` ada di kernel command line ISO — OGPVE tidak mengontrol grub ISO pada boot El Torito, jadi satu tekanan tombol di console masih diperlukan. Tanpa token itu pula, boot berikutnya dengan boot order `cdrom;disk` akan mengulang installer: operator harus mengubah boot order ke disk-only (atau mencabut ISO) setelah install selesai. Guided subiquity memasang ke disk terbesar yang terpasang.
 - Tanpa perubahan perilaku bila toggle mati (default).
 
 ## Non-goals

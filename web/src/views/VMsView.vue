@@ -1186,7 +1186,7 @@ onMounted(() => void loadAll())
               </p>
               <n-form-item label="Autoinstall" class="span-2">
                 <n-switch v-model:value="form.ci_autoinstall" />
-                <span style="margin-left: 8px">Install dari ISO tanpa pengawasan (butuh user terisi; hanya berlaku saat boot dari ISO installer)</span>
+                <span style="margin-left: 8px">Install otomatis dari seed ini saat boot dari ISO installer (butuh user terisi). Tetap perlu jawab "yes" satu kali pada prompt "Continue with autoinstall?" di console. Setelah install selesai, ubah Boot order ke "Disk saja" agar tidak mengulang installer; guided memasang ke disk terbesar.</span>
               </n-form-item>
               <n-form-item label="Kunci publik SSH" class="span-2">
                 <n-input
