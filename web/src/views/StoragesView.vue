@@ -194,6 +194,7 @@ const importNameTouched = ref(false)
 const importTask = ref<Task | null>(null)
 let importTimer: ReturnType<typeof setInterval> | null = null
 let importStorageId: number | null = null
+let importSubmittedName = ''
 
 function onImportURLInput() {
   if (importNameTouched.value) return
@@ -220,12 +221,12 @@ function startImportPolling(taskId: string) {
       importTask.value = t
       if (t.status === 'success') {
         stopImportPolling()
-        message.success(`Image ${importName.value} terimpor`)
+        message.success(`Image ${importSubmittedName} terimpor`)
         importUrl.value = ''
         importName.value = ''
         importNameTouched.value = false
         importTask.value = null
-        if (importStorageId != null) await loadFiles(importStorageId)
+        if (importStorageId != null && importStorageId === selectedId.value) await loadFiles(importStorageId)
       } else if (t.status === 'error') {
         stopImportPolling()
         message.error(t.error || 'Import gagal')
@@ -247,6 +248,7 @@ async function submitImportURL() {
   try {
     const t = await api.importFromURL(selectedId.value, importUrl.value.trim(), importName.value.trim())
     importStorageId = selectedId.value
+    importSubmittedName = importName.value.trim()
     importTask.value = t
     message.success('Import dimulai — progres tampil di sini dan halaman Tasks')
     startImportPolling(t.id)
@@ -367,6 +369,7 @@ onMounted(() => void loadStorages())
             v-model:value="importUrl"
             placeholder="https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img"
             style="width: 420px"
+            :disabled="importTask != null"
             @input="onImportURLInput"
           />
         </n-form-item>
@@ -375,6 +378,7 @@ onMounted(() => void loadStorages())
             v-model:value="importName"
             placeholder="noble-server-cloudimg-amd64.img"
             style="width: 260px"
+            :disabled="importTask != null"
             @input="importNameTouched = true"
           />
         </n-form-item>
