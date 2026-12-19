@@ -33,6 +33,8 @@ export interface NodeInfo {
     cpu_virtualization?: string
     detail: string
   }
+  docker_available?: boolean
+  docker_version?: string
   packages?: { name: string; version: string }[]
   warnings?: string[]
   collected_at: string

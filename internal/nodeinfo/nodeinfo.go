@@ -4,6 +4,7 @@ package nodeinfo
 
 import (
 	"bufio"
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -12,6 +13,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"ogpve/internal/dockdrv"
 )
 
 // KVMInfo hasil pemeriksaan kesiapan virtualisasi host.
@@ -56,23 +59,25 @@ type PackageVersion struct {
 
 // Info adalah snapshot lengkap satu node.
 type Info struct {
-	Hostname      string           `json:"hostname"`
-	OSName        string           `json:"os_name,omitempty"`
-	OSID          string           `json:"os_id,omitempty"`
-	OSVersionID   string           `json:"os_version_id,omitempty"`
-	OSVersion     string           `json:"os_version,omitempty"`
-	KernelRelease string           `json:"kernel_release,omitempty"`
-	KernelVersion string           `json:"kernel_version,omitempty"`
-	Architecture  string           `json:"architecture,omitempty"`
-	UptimeSeconds float64          `json:"uptime_seconds"`
-	BootTime      string           `json:"boot_time,omitempty"`
-	CPU           CPUInfo          `json:"cpu"`
-	Memory        MemoryInfo       `json:"memory"`
-	Disk          DiskInfo         `json:"disk"`
-	KVM           KVMInfo          `json:"kvm"`
-	Packages      []PackageVersion `json:"packages,omitempty"`
-	Warnings      []string         `json:"warnings,omitempty"`
-	CollectedAt   string           `json:"collected_at"`
+	Hostname        string           `json:"hostname"`
+	OSName          string           `json:"os_name,omitempty"`
+	OSID            string           `json:"os_id,omitempty"`
+	OSVersionID     string           `json:"os_version_id,omitempty"`
+	OSVersion       string           `json:"os_version,omitempty"`
+	KernelRelease   string           `json:"kernel_release,omitempty"`
+	KernelVersion   string           `json:"kernel_version,omitempty"`
+	Architecture    string           `json:"architecture,omitempty"`
+	UptimeSeconds   float64          `json:"uptime_seconds"`
+	BootTime        string           `json:"boot_time,omitempty"`
+	CPU             CPUInfo          `json:"cpu"`
+	Memory          MemoryInfo       `json:"memory"`
+	Disk            DiskInfo         `json:"disk"`
+	KVM             KVMInfo          `json:"kvm"`
+	DockerAvailable bool             `json:"docker_available"`
+	DockerVersion   string           `json:"docker_version,omitempty"`
+	Packages        []PackageVersion `json:"packages,omitempty"`
+	Warnings        []string         `json:"warnings,omitempty"`
+	CollectedAt     string           `json:"collected_at"`
 }
 
 // Options untuk Collect.
@@ -135,6 +140,9 @@ func Collect(opts Options) Info {
 	}
 
 	info.KVM = collectKVM()
+	dctx, dcancel := context.WithTimeout(context.Background(), 2*time.Second)
+	info.DockerAvailable, info.DockerVersion, _ = dockdrv.NewClient("").Available(dctx)
+	dcancel()
 	info.Packages = collectPackages(opts.ScopeFile, &warnings)
 
 	info.Warnings = warnings

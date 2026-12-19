@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { h, onMounted, reactive, ref } from 'vue'
+import { computed, h, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   NAlert,
@@ -41,6 +41,7 @@ const error = ref('')
 
 const form = reactive({
   name: '',
+  runtime: 'lxc',
   distro: 'ubuntu',
   release: '',
   cores: 1,
@@ -48,7 +49,27 @@ const form = reactive({
   storage_id: null as number | null,
   bridge: '',
   unprivileged: true,
+  docker_image: '',
+  docker_command: '',
+  docker_env: '',
+  docker_ports: '',
+  docker_restart: 'no',
 })
+
+const dockerAvailable = ref(false)
+const dockerVersion = ref('')
+
+const runtimeOptions = computed(() => [
+  { label: 'LXC', value: 'lxc' },
+  { label: dockerAvailable.value ? `Docker (${dockerVersion.value || 'terdeteksi'})` : 'Docker (tidak terdeteksi di node)', value: 'docker', disabled: !dockerAvailable.value },
+])
+
+const restartPolicyOptions = [
+  { label: 'no (tidak restart otomatis)', value: 'no' },
+  { label: 'always', value: 'always' },
+  { label: 'unless-stopped', value: 'unless-stopped' },
+  { label: 'on-failure', value: 'on-failure' },
+]
 
 const distroOptions = [
   { label: 'Ubuntu', value: 'ubuntu' },
@@ -60,10 +81,17 @@ const columns: DataTableColumns<Container> = [
   { title: 'CTID', key: 'ctid', width: 80 },
   { title: 'Nama', key: 'name' },
   {
+    title: 'Runtime',
+    key: 'runtime',
+    width: 100,
+    render: (row) =>
+      h(NTag, { size: 'small', type: row.runtime === 'docker' ? 'info' : 'default' }, { default: () => (row.runtime === 'docker' ? 'Docker' : 'LXC') }),
+  },
+  {
     title: 'Distro',
     key: 'distro',
-    width: 130,
-    render: (row) => `${row.distro}${row.release ? ' ' + row.release : ''}`,
+    width: 160,
+    render: (row) => (row.runtime === 'docker' ? row.docker_image || '-' : `${row.distro}${row.release ? ' ' + row.release : ''}`),
   },
   {
     title: 'Status',
@@ -84,6 +112,14 @@ async function loadAll() {
     const [ctRes, stRes] = await Promise.all([api.listContainers(), api.listStorages()])
     containers.value = ctRes.containers
     storages.value = stRes.storages
+    try {
+      const { nodes } = await api.listNodes()
+      const info = nodes[0]?.info_json ? JSON.parse(nodes[0].info_json) : null
+      dockerAvailable.value = !!info?.docker_available
+      dockerVersion.value = info?.docker_version ?? ''
+    } catch {
+      dockerAvailable.value = false
+    }
   } catch (e) {
     error.value = e instanceof Error ? e.message : 'Gagal memuat data'
   } finally {
@@ -93,6 +129,7 @@ async function loadAll() {
 
 async function selectContainer(row: Container) {
   error.value = ''
+  logsText.value = ''
   try {
     selected.value = await api.getContainer(row.ctid)
     cloneOpen.value = false
@@ -111,6 +148,22 @@ async function refreshSnapshots() {
   if (!selected.value) return
   const { snapshots } = await api.listCTSnapshots(selected.value.ctid)
   ctSnaps.value = snapshots
+}
+
+const logsText = ref('')
+const logsLoading = ref(false)
+
+async function loadLogs() {
+  if (!selected.value) return
+  logsLoading.value = true
+  try {
+    const { logs } = await api.containerLogs(selected.value.ctid)
+    logsText.value = logs || '(log kosong)'
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : 'Gagal memuat log container'
+  } finally {
+    logsLoading.value = false
+  }
 }
 
 async function createCTSnapshot() {
@@ -209,16 +262,32 @@ async function cloneContainer() {
 async function createContainer() {
   error.value = ''
   try {
-    const task = await api.createContainer({
+    const base = {
       name: form.name.trim(),
-      distro: form.distro,
-      release: form.release.trim() || undefined,
       cores: form.cores,
       memory_mb: form.memory_mb,
-      storage_id: form.storage_id,
-      bridge: form.bridge.trim() || undefined,
-      unprivileged: form.unprivileged,
-    })
+    }
+    const task =
+      form.runtime === 'docker'
+        ? await api.createContainer({
+            ...base,
+            distro: form.distro,
+            unprivileged: form.unprivileged,
+            runtime: 'docker',
+            docker_image: form.docker_image.trim(),
+            docker_command: form.docker_command.trim() || undefined,
+            docker_env: form.docker_env.trim() || undefined,
+            docker_ports: form.docker_ports.trim() || undefined,
+            docker_restart: form.docker_restart,
+          })
+        : await api.createContainer({
+            ...base,
+            distro: form.distro,
+            release: form.release.trim() || undefined,
+            storage_id: form.storage_id,
+            bridge: form.bridge.trim() || undefined,
+            unprivileged: form.unprivileged,
+          })
     message.success(`Pembuatan container diantrekan (${task.type}) — pantau di Tasks lalu muat ulang`)
     form.name = ''
   } catch (e) {
@@ -281,31 +350,48 @@ onMounted(() => void loadAll())
   <AppLayout>
     <n-alert v-if="error" type="error" :title="error" style="margin-bottom: 16px" />
 
-    <n-card title="Buat Container (LXC)" style="margin-bottom: 16px">
+    <n-card title="Buat Container" style="margin-bottom: 16px">
       <n-form inline @submit.prevent="createContainer">
         <n-form-item label="Nama"><n-input v-model:value="form.name" placeholder="ct-alpine-1" /></n-form-item>
-        <n-form-item label="Distro"><n-select v-model:value="form.distro" :options="distroOptions" style="width: 130px" /></n-form-item>
-        <n-form-item label="Rilis">
-          <n-input v-model:value="form.release" placeholder="(default distro)" style="width: 140px" />
-        </n-form-item>
+        <n-form-item label="Runtime"><n-select v-model:value="form.runtime" :options="runtimeOptions" style="width: 190px" /></n-form-item>
+        <template v-if="form.runtime === 'lxc'">
+          <n-form-item label="Distro"><n-select v-model:value="form.distro" :options="distroOptions" style="width: 130px" /></n-form-item>
+          <n-form-item label="Rilis">
+            <n-input v-model:value="form.release" placeholder="(default distro)" style="width: 140px" />
+          </n-form-item>
+        </template>
+        <template v-else>
+          <n-form-item label="Image"><n-input v-model:value="form.docker_image" placeholder="busybox:latest" style="width: 240px" /></n-form-item>
+        </template>
         <n-form-item label="CPU"><n-input-number v-model:value="form.cores" :min="1" :max="64" style="width: 90px" /></n-form-item>
         <n-form-item label="RAM MB"><n-input-number v-model:value="form.memory_mb" :min="0" :step="256" style="width: 120px" /></n-form-item>
-        <n-form-item label="Storage rootfs">
-          <n-select
-            v-model:value="form.storage_id"
-            :options="storages.map((s) => ({ label: `${s.name} (${s.path})`, value: s.id }))"
-            clearable
-            placeholder="lokasi bawaan LXC"
-            style="width: 230px"
-          />
-        </n-form-item>
-        <n-form-item label="Bridge"><n-input v-model:value="form.bridge" placeholder="(kosong = tanpa jaringan)" style="width: 150px" /></n-form-item>
-        <n-form-item label="Unprivileged"><n-switch v-model:value="form.unprivileged" /></n-form-item>
-        <n-button type="primary" attr-type="submit" :disabled="!form.name.trim()">Buat Container</n-button>
+        <template v-if="form.runtime === 'lxc'">
+          <n-form-item label="Storage rootfs">
+            <n-select
+              v-model:value="form.storage_id"
+              :options="storages.map((s) => ({ label: `${s.name} (${s.path})`, value: s.id }))"
+              clearable
+              placeholder="lokasi bawaan LXC"
+              style="width: 230px"
+            />
+          </n-form-item>
+          <n-form-item label="Bridge"><n-input v-model:value="form.bridge" placeholder="(kosong = tanpa jaringan)" style="width: 150px" /></n-form-item>
+          <n-form-item label="Unprivileged"><n-switch v-model:value="form.unprivileged" /></n-form-item>
+        </template>
+        <template v-else>
+          <n-form-item label="Command"><n-input v-model:value="form.docker_command" placeholder='["sleep","infinity"] (JSON array)' style="width: 260px" /></n-form-item>
+          <n-form-item label="Restart"><n-select v-model:value="form.docker_restart" :options="restartPolicyOptions" style="width: 210px" /></n-form-item>
+          <n-form-item label="Env"><n-input v-model:value="form.docker_env" type="textarea" :rows="2" placeholder="KEY=VALUE (satu per baris)" style="width: 240px" /></n-form-item>
+          <n-form-item label="Ports"><n-input v-model:value="form.docker_ports" type="textarea" :rows="2" placeholder="8080:80 (host:container per baris)" style="width: 240px" /></n-form-item>
+        </template>
+        <n-button type="primary" attr-type="submit" :disabled="!form.name.trim() || (form.runtime === 'docker' && !form.docker_image.trim())">Buat Container</n-button>
       </n-form>
-      <n-text depth="3" style="font-size: 12px">
+      <n-text v-if="form.runtime === 'lxc'" depth="3" style="font-size: 12px">
         Pembuatan mengunduh image template distro dari images.linuxcontainers.org lalu mengaturnya sebagai task.
         Unprivileged adalah mode default yang aman (ADR-0001).
+      </n-text>
+      <n-text v-else depth="3" style="font-size: 12px">
+        Container dibuat dari image Docker di node terpilih (pull otomatis saat pembuatan). Jaringan memakai bridge default Docker dengan port publishing di atas.
       </n-text>
     </n-card>
 
@@ -330,7 +416,7 @@ onMounted(() => void loadAll())
           <n-button size="small" :disabled="selected.status !== 'running'" @click="confirmAction('freeze', 'Freeze')">Freeze</n-button>
           <n-button size="small" :disabled="selected.status !== 'frozen'" @click="confirmAction('unfreeze', 'Unfreeze')">Unfreeze</n-button>
           <n-button size="small" type="warning" :disabled="selected.status === 'stopped'" @click="confirmAction('stop', 'Stop paksa')">Stop</n-button>
-          <n-button size="small" :disabled="selected.status !== 'stopped'" @click="cloneOpen = !cloneOpen">Clone</n-button>
+          <n-button v-if="selected.runtime !== 'docker'" size="small" :disabled="selected.status !== 'stopped'" @click="cloneOpen = !cloneOpen">Clone</n-button>
           <n-button size="small" type="error" @click="confirmDestroy">Hapus</n-button>
         </n-space>
       </template>
@@ -358,7 +444,15 @@ onMounted(() => void loadAll())
       </n-form>
     </n-card>
 
-    <n-card v-if="selected" title="Snapshot Container" style="margin-top: 16px">
+    <n-card v-if="selected && selected.runtime === 'docker'" title="Log Container" style="margin-top: 16px">
+      <template #header-extra>
+        <n-button size="small" :loading="logsLoading" @click="loadLogs">Muat log</n-button>
+      </template>
+      <pre v-if="logsText" style="white-space: pre-wrap; max-height: 320px; overflow: auto; font-size: 12px; margin: 0">{{ logsText }}</pre>
+      <n-empty v-else description="Belum ada log dimuat" />
+    </n-card>
+
+    <n-card v-if="selected && selected.runtime !== 'docker'" title="Snapshot Container" style="margin-top: 16px">
       <template #header-extra>
         <n-button size="small" @click="refreshSnapshots">Muat ulang</n-button>
       </template>
