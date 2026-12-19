@@ -28,7 +28,7 @@ import {
 import Swal from 'sweetalert2'
 import AppLayout from '../layouts/AppLayout.vue'
 import AppIcon from '../components/AppIcon.vue'
-import { api, type Backup, type BackupSchedule, type FirewallRule, type MetricPoint, type Storage, type StorageFile, type VM, type VMCreateInput, type VMDetail, type VMSnapshot } from '../api/client'
+import { api, type Backup, type BackupSchedule, type FirewallRule, type MetricPoint, type Storage, type StorageFile, type VM, type VMCreateInput, type VMDetail, type VMDisk, type VMSnapshot } from '../api/client'
 
 const dialog = useDialog()
 const message = useMessage()
@@ -75,6 +75,35 @@ async function onBootOrderChange(v: string) {
     if (selected.value) bootOrderDraft.value = selected.value.vm.boot_order
   } finally {
     bootSaving.value = false
+  }
+}
+
+// Resize disk: perbesar ukuran satu disk (VM harus berhenti).
+const showResizeModal = ref(false)
+const resizeDiskId = ref<number | null>(null)
+const resizeCurrent = ref(0)
+const resizeSize = ref(10)
+const resizing = ref(false)
+
+function openResizeDisk(d: VMDisk) {
+  resizeDiskId.value = d.id
+  resizeCurrent.value = d.size_gb
+  resizeSize.value = d.size_gb
+  showResizeModal.value = true
+}
+
+async function submitResizeDisk() {
+  if (!selected.value || resizeDiskId.value == null || resizing.value) return
+  resizing.value = true
+  try {
+    await api.resizeDisk(selected.value.vm.vmid, resizeDiskId.value, resizeSize.value)
+    showResizeModal.value = false
+    selected.value = await api.getVM(selected.value.vm.vmid)
+    message.success(`Ukuran disk diubah ke ${resizeSize.value} GB`)
+  } catch (e) {
+    message.error(e instanceof Error ? e.message : 'Gagal mengubah ukuran disk')
+  } finally {
+    resizing.value = false
   }
 }
 const qemuCommand = ref('')
@@ -1242,6 +1271,24 @@ onMounted(() => void loadAll())
       </template>
     </n-modal>
 
+    <n-modal v-model:show="showResizeModal" preset="card" title="Ubah ukuran disk" style="width: 420px">
+      <n-form>
+        <n-form-item label="Ukuran baru (GB)">
+          <n-input-number v-model:value="resizeSize" :min="resizeCurrent" :max="4096" style="width: 100%" />
+        </n-form-item>
+        <p class="vm-form-note">
+          Ukuran sekarang {{ resizeCurrent }} GB. VM harus berhenti; setelah start, filesystem di dalam guest perlu
+          diperbesar manual (mis. <span class="mono">growpart</span> + <span class="mono">resize2fs</span>).
+        </p>
+      </n-form>
+      <template #footer>
+        <n-space justify="end">
+          <n-button :disabled="resizing" @click="showResizeModal = false">Batal</n-button>
+          <n-button type="primary" :loading="resizing" @click="submitResizeDisk">Simpan</n-button>
+        </n-space>
+      </template>
+    </n-modal>
+
     <n-card :content-style="{ padding: 0 }" style="margin-bottom: 16px">
       <n-data-table
         :columns="columns"
@@ -1319,7 +1366,20 @@ onMounted(() => void loadAll())
             @update:value="onBootOrderChange"
           />
         </n-descriptions-item>
-        <n-descriptions-item label="Disk">{{ selected.disks.map((d) => (d.bus === 'ide' && d.readonly ? `CD-ROM ${d.filename}` : `${d.bus}${d.position} ${d.size_gb}G ${d.format}`)).join(', ') || '-' }}</n-descriptions-item>
+        <n-descriptions-item label="Disk">
+          <div v-for="d in selected.disks" :key="d.id" style="display: flex; align-items: center; gap: 8px">
+            <span>{{ d.bus === 'ide' && d.readonly ? `CD-ROM ${d.filename}` : `${d.bus}${d.position} ${d.size_gb}G ${d.format}` }}</span>
+            <n-button
+              v-if="!d.readonly"
+              size="tiny"
+              :disabled="selected.vm.status !== 'stopped'"
+              @click="openResizeDisk(d)"
+            >
+              Ubah ukuran
+            </n-button>
+          </div>
+          <span v-if="selected.disks.length === 0">-</span>
+        </n-descriptions-item>
         <n-descriptions-item label="NIC">{{ selected.nics.map((n) => `${n.bridge}`).join(', ') || '-' }}</n-descriptions-item>
         <n-descriptions-item label="Jenis">{{ selected.vm.template ? 'Template (tidak bisa di-start; clone untuk menjalankannya)' : 'VM biasa' }}</n-descriptions-item>
         <n-descriptions-item label="IP guest">{{ guestIPs() }}</n-descriptions-item>

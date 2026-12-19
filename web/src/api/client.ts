@@ -166,6 +166,11 @@ export const api = {
     request<VMDetail>('/api/v1/vms', { method: 'POST', body: JSON.stringify(input) }),
   deleteVM: (vmid: number) =>
     request<{ status: string; vmid: number }>(`/api/v1/vms/${vmid}`, { method: 'DELETE' }),
+  resizeDisk: (vmid: number, diskId: number, sizeGb: number) =>
+    request<VMDisk>(`/api/v1/vms/${vmid}/disks/${diskId}`, {
+      method: 'PUT',
+      body: JSON.stringify({ size_gb: sizeGb }),
+    }),
   qemuArgs: (vmid: number) =>
     request<{ vmid: number; binary: string; args: string[]; command: string; note: string }>(
       `/api/v1/vms/${vmid}/qemu-args`,
