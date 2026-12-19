@@ -1,9 +1,9 @@
 # Laporan CVE Ubuntu 26.04 LTS (resolute) — scope OGPVE
 
-- Digenerate: 2026-12-18T16:02:20.447266+00:00
-- Feed OVAL CVE: 2026-12-17T11:49:10 | OVAL USN: 2026-12-17T11:43:29
-- Semua resolute: 107667 CVE records (22621 unik, 2571 source pkg), 841 USN unik
-- Scope OGPVE: 7792 CVE records (7614 unik), fixed=7383, unfixed/unknown=409, USN unik=78
+- Digenerate: 2026-12-19T15:12:32.865854+00:00
+- Feed OVAL CVE: 2026-12-18T09:46:44 | OVAL USN: 2026-12-18T09:40:27
+- Semua resolute: 108018 CVE records (22860 unik, 2578 source pkg), 847 USN unik
+- Scope OGPVE: 7804 CVE records (7622 unik), fixed=7400, unfixed/unknown=404, USN unik=80
 
 | Source pkg | CVE fixed | CVE unfixed | USN records | USN terbaru |
 |---|---:|---:|---:|---|
@@ -13,7 +13,7 @@
 | ca-certificates | 0 | 0 | 4 | USN-9225-1, USN-9001-1, USN-8944-1 |
 | cloud-utils | 0 | 0 | 0 |  |
 | cpu-checker | 0 | 0 | 0 |  |
-| curl | 51 | 11 | 7 | USN-8927-1, USN-8820-1, USN-8670-3 |
+| curl | 62 | 0 | 8 | USN-9886-1, USN-8927-1, USN-8820-1 |
 | dbus | 5 | 0 | 1 | USN-9728-1 |
 | dpkg | 1 | 0 | 1 | USN-9815-1 |
 | edk2 | 8 | 69 | 1 | USN-8865-1 |
@@ -37,19 +37,19 @@
 | open-iscsi | 7 | 4 | 1 | USN-9647-1 |
 | openssh | 27 | 0 | 4 | USN-8928-1, USN-8721-1, USN-8533-1 |
 | openssl | 69 | 6 | 7 | USN-9466-1, USN-8861-1, USN-8847-1 |
-| perl | 17 | 6 | 5 | USN-9806-1, USN-9471-1, USN-9006-1 |
+| perl | 23 | 0 | 6 | USN-9884-1, USN-9806-1, USN-9471-1 |
 | polkit | 0 | 0 | 0 |  |
 | python3.14 | 13 | 30 | 2 | USN-8744-1, USN-8509-1 |
-| qemu | 0 | 103 | 0 |  |
-| qemu-hwe | 0 | 103 | 0 |  |
+| qemu | 0 | 107 | 0 |  |
+| qemu-hwe | 0 | 107 | 0 |  |
 | seabios | 0 | 0 | 0 |  |
-| shim-signed | 0 | 1 | 0 |  |
+| shim-signed | 0 | 2 | 0 |  |
 | slirp | 1 | 0 | 1 | USN-9400-1 |
 | socat | 1 | 0 | 1 | USN-8511-1 |
-| sqlite3 | 15 | 3 | 4 | USN-9259-1, USN-8775-1, USN-8565-1 |
+| sqlite3 | 15 | 7 | 4 | USN-9259-1, USN-8775-1, USN-8565-1 |
 | sudo | 4 | 0 | 3 | USN-9804-1, USN-8895-1, USN-8803-1 |
 | swtpm | 0 | 1 | 0 |  |
-| systemd | 3 | 2 | 1 | USN-8626-1 |
+| systemd | 3 | 1 | 1 | USN-8626-1 |
 | tar | 4 | 0 | 5 | USN-9755-1, USN-8510-1, USN-8477-3 |
 | u-boot | 8 | 11 | 2 | USN-8930-1, USN-8884-1 |
 | wget | 7 | 0 | 4 | USN-9811-1, USN-8572-1, USN-8543-2 |
@@ -57,17 +57,6 @@
 
 ## Unfixed / unknown dalam scope
 
-- **CVE-2026-111480** (medium) — `curl` — USN terkait: -
-- **CVE-2026-111481** (medium) — `curl` — USN terkait: -
-- **CVE-2026-111482** (medium) — `curl` — USN terkait: -
-- **CVE-2026-111878** (medium) — `curl` — USN terkait: -
-- **CVE-2026-111950** (medium) — `curl` — USN terkait: -
-- **CVE-2026-111951** (medium) — `curl` — USN terkait: -
-- **CVE-2026-111952** (medium) — `curl` — USN terkait: -
-- **CVE-2026-111954** (medium) — `curl` — USN terkait: -
-- **CVE-2026-124333** (medium) — `curl` — USN terkait: -
-- **CVE-2026-124334** (medium) — `curl` — USN terkait: -
-- **CVE-2026-125700** (medium) — `curl` — USN terkait: -
 - **CVE-2024-13745** (medium) — `edk2` — USN terkait: -
 - **CVE-2025-15467** (medium) — `edk2` — USN terkait: USN-7980-1
 - **CVE-2025-66199** (low) — `edk2` — USN terkait: USN-7980-1
@@ -206,12 +195,6 @@
 - **CVE-2026-95690** (medium) — `openssl` — USN terkait: -
 - **CVE-2026-120666** (medium) — `openssl` — USN terkait: -
 - **CVE-2026-121481** (medium) — `openssl` — USN terkait: -
-- **CVE-2026-139841** (medium) — `perl` — USN terkait: -
-- **CVE-2026-139842** (medium) — `perl` — USN terkait: -
-- **CVE-2026-139843** (medium) — `perl` — USN terkait: -
-- **CVE-2026-139845** (medium) — `perl` — USN terkait: -
-- **CVE-2026-151128** (medium) — `perl` — USN terkait: -
-- **CVE-2026-151129** (medium) — `perl` — USN terkait: -
 - **CVE-2025-12781** (medium) — `python3.14` — USN terkait: -
 - **CVE-2026-0864** (medium) — `python3.14` — USN terkait: USN-9851-1
 - **CVE-2026-6879** (medium) — `python3.14` — USN terkait: USN-9851-1
@@ -286,6 +269,7 @@
 - **CVE-2026-18054** (medium) — `qemu` — USN terkait: -
 - **CVE-2026-18204** (medium) — `qemu` — USN terkait: -
 - **CVE-2026-18410** (medium) — `qemu` — USN terkait: -
+- **CVE-2026-18494** (medium) — `qemu` — USN terkait: -
 - **CVE-2026-18609** (medium) — `qemu` — USN terkait: -
 - **CVE-2026-41435** (medium) — `qemu` — USN terkait: -
 - **CVE-2026-41436** (medium) — `qemu` — USN terkait: -
@@ -304,6 +288,7 @@
 - **CVE-2026-58581** (medium) — `qemu` — USN terkait: -
 - **CVE-2026-58582** (medium) — `qemu` — USN terkait: -
 - **CVE-2026-61402** (medium) — `qemu` — USN terkait: -
+- **CVE-2026-61403** (medium) — `qemu` — USN terkait: -
 - **CVE-2026-61404** (medium) — `qemu` — USN terkait: -
 - **CVE-2026-61405** (medium) — `qemu` — USN terkait: -
 - **CVE-2026-61406** (medium) — `qemu` — USN terkait: -
@@ -335,6 +320,7 @@
 - **CVE-2026-111819** (medium) — `qemu` — USN terkait: -
 - **CVE-2026-118490** (medium) — `qemu` — USN terkait: -
 - **CVE-2026-118594** (medium) — `qemu` — USN terkait: -
+- **CVE-2026-123070** (medium) — `qemu` — USN terkait: -
 - **CVE-2026-124559** (medium) — `qemu` — USN terkait: -
 - **CVE-2026-125683** (medium) — `qemu` — USN terkait: -
 - **CVE-2026-126657** (medium) — `qemu` — USN terkait: -
@@ -344,6 +330,7 @@
 - **CVE-2026-135062** (medium) — `qemu` — USN terkait: -
 - **CVE-2026-135813** (medium) — `qemu` — USN terkait: -
 - **CVE-2026-142015** (medium) — `qemu` — USN terkait: -
+- **CVE-2026-142016** (medium) — `qemu` — USN terkait: -
 - **CVE-2026-142127** (medium) — `qemu` — USN terkait: -
 - **CVE-2019-12067** (low) — `qemu-hwe` — USN terkait: -
 - **CVE-2020-13791** (low) — `qemu-hwe` — USN terkait: -
@@ -389,6 +376,7 @@
 - **CVE-2026-18054** (medium) — `qemu-hwe` — USN terkait: -
 - **CVE-2026-18204** (medium) — `qemu-hwe` — USN terkait: -
 - **CVE-2026-18410** (medium) — `qemu-hwe` — USN terkait: -
+- **CVE-2026-18494** (medium) — `qemu-hwe` — USN terkait: -
 - **CVE-2026-18609** (medium) — `qemu-hwe` — USN terkait: -
 - **CVE-2026-41435** (medium) — `qemu-hwe` — USN terkait: -
 - **CVE-2026-41436** (medium) — `qemu-hwe` — USN terkait: -
@@ -407,6 +395,7 @@
 - **CVE-2026-58581** (medium) — `qemu-hwe` — USN terkait: -
 - **CVE-2026-58582** (medium) — `qemu-hwe` — USN terkait: -
 - **CVE-2026-61402** (medium) — `qemu-hwe` — USN terkait: -
+- **CVE-2026-61403** (medium) — `qemu-hwe` — USN terkait: -
 - **CVE-2026-61404** (medium) — `qemu-hwe` — USN terkait: -
 - **CVE-2026-61405** (medium) — `qemu-hwe` — USN terkait: -
 - **CVE-2026-61406** (medium) — `qemu-hwe` — USN terkait: -
@@ -438,6 +427,7 @@
 - **CVE-2026-111819** (medium) — `qemu-hwe` — USN terkait: -
 - **CVE-2026-118490** (medium) — `qemu-hwe` — USN terkait: -
 - **CVE-2026-118594** (medium) — `qemu-hwe` — USN terkait: -
+- **CVE-2026-123070** (medium) — `qemu-hwe` — USN terkait: -
 - **CVE-2026-124559** (medium) — `qemu-hwe` — USN terkait: -
 - **CVE-2026-125683** (medium) — `qemu-hwe` — USN terkait: -
 - **CVE-2026-126657** (medium) — `qemu-hwe` — USN terkait: -
@@ -447,14 +437,19 @@
 - **CVE-2026-135062** (medium) — `qemu-hwe` — USN terkait: -
 - **CVE-2026-135813** (medium) — `qemu-hwe` — USN terkait: -
 - **CVE-2026-142015** (medium) — `qemu-hwe` — USN terkait: -
+- **CVE-2026-142016** (medium) — `qemu-hwe` — USN terkait: -
 - **CVE-2026-142127** (medium) — `qemu-hwe` — USN terkait: -
 - **CVE-2026-19411** (medium) — `shim-signed` — USN terkait: -
+- **CVE-2026-154626** (medium) — `shim-signed` — USN terkait: -
 - **CVE-2026-145576** (medium) — `sqlite3` — USN terkait: -
 - **CVE-2026-145577** (medium) — `sqlite3` — USN terkait: -
 - **CVE-2026-152923** (medium) — `sqlite3` — USN terkait: -
+- **CVE-2026-154739** (medium) — `sqlite3` — USN terkait: -
+- **CVE-2026-154740** (medium) — `sqlite3` — USN terkait: -
+- **CVE-2026-154741** (medium) — `sqlite3` — USN terkait: -
+- **CVE-2026-154742** (medium) — `sqlite3` — USN terkait: -
 - **CVE-2026-75900** (medium) — `swtpm` — USN terkait: -
 - **CVE-2026-40228** (low) — `systemd` — USN terkait: -
-- **CVE-2026-121876** (medium) — `systemd` — USN terkait: -
 - **CVE-2024-42040** (medium) — `u-boot` — USN terkait: -
 - **CVE-2025-45512** (medium) — `u-boot` — USN terkait: -
 - **CVE-2025-70291** (medium) — `u-boot` — USN terkait: -

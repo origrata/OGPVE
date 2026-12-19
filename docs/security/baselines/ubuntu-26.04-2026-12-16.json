@@ -1351,22 +1351,22 @@
    "status": "fixed"
   },
   "CVE-2026-111480|curl": {
-   "fixed_version": "",
+   "fixed_version": "8.18.0-1ubuntu2.9",
    "pocket": "resolute",
    "severity": "medium",
-   "status": "unfixed"
+   "status": "fixed"
   },
   "CVE-2026-111481|curl": {
-   "fixed_version": "",
+   "fixed_version": "8.18.0-1ubuntu2.9",
    "pocket": "resolute",
    "severity": "medium",
-   "status": "unfixed"
+   "status": "fixed"
   },
   "CVE-2026-111482|curl": {
-   "fixed_version": "",
+   "fixed_version": "8.18.0-1ubuntu2.9",
    "pocket": "resolute",
    "severity": "medium",
-   "status": "unfixed"
+   "status": "fixed"
   },
   "CVE-2026-111819|qemu": {
    "fixed_version": "",
@@ -1381,34 +1381,34 @@
    "status": "unfixed"
   },
   "CVE-2026-111878|curl": {
-   "fixed_version": "",
+   "fixed_version": "8.18.0-1ubuntu2.9",
    "pocket": "resolute",
    "severity": "medium",
-   "status": "unfixed"
+   "status": "fixed"
   },
   "CVE-2026-111950|curl": {
-   "fixed_version": "",
+   "fixed_version": "8.18.0-1ubuntu2.9",
    "pocket": "resolute",
    "severity": "medium",
-   "status": "unfixed"
+   "status": "fixed"
   },
   "CVE-2026-111951|curl": {
-   "fixed_version": "",
+   "fixed_version": "8.18.0-1ubuntu2.9",
    "pocket": "resolute",
    "severity": "medium",
-   "status": "unfixed"
+   "status": "fixed"
   },
   "CVE-2026-111952|curl": {
-   "fixed_version": "",
+   "fixed_version": "8.18.0-1ubuntu2.9",
    "pocket": "resolute",
    "severity": "medium",
-   "status": "unfixed"
+   "status": "fixed"
   },
   "CVE-2026-111954|curl": {
-   "fixed_version": "",
+   "fixed_version": "8.18.0-1ubuntu2.9",
    "pocket": "resolute",
    "severity": "medium",
-   "status": "unfixed"
+   "status": "fixed"
   },
   "CVE-2026-11352|curl": {
    "fixed_version": "8.18.0-1ubuntu2.3",
@@ -1722,7 +1722,13 @@
    "severity": "medium",
    "status": "fixed"
   },
-  "CVE-2026-121876|systemd": {
+  "CVE-2026-123070|qemu": {
+   "fixed_version": "",
+   "pocket": "resolute",
+   "severity": "medium",
+   "status": "unfixed"
+  },
+  "CVE-2026-123070|qemu-hwe": {
    "fixed_version": "",
    "pocket": "resolute",
    "severity": "medium",
@@ -1753,16 +1759,16 @@
    "status": "unfixed"
   },
   "CVE-2026-124333|curl": {
-   "fixed_version": "",
+   "fixed_version": "8.18.0-1ubuntu2.9",
    "pocket": "resolute",
    "severity": "medium",
-   "status": "unfixed"
+   "status": "fixed"
   },
   "CVE-2026-124334|curl": {
-   "fixed_version": "",
+   "fixed_version": "8.18.0-1ubuntu2.9",
    "pocket": "resolute",
    "severity": "medium",
-   "status": "unfixed"
+   "status": "fixed"
   },
   "CVE-2026-124559|qemu": {
    "fixed_version": "",
@@ -1807,10 +1813,10 @@
    "status": "unfixed"
   },
   "CVE-2026-125700|curl": {
-   "fixed_version": "",
+   "fixed_version": "8.18.0-1ubuntu2.9",
    "pocket": "resolute",
    "severity": "medium",
-   "status": "unfixed"
+   "status": "fixed"
   },
   "CVE-2026-126657|qemu": {
    "fixed_version": "",
@@ -3541,28 +3547,28 @@
    "status": "fixed"
   },
   "CVE-2026-139841|perl": {
-   "fixed_version": "",
+   "fixed_version": "5.40.1-7ubuntu0.7",
    "pocket": "resolute",
    "severity": "medium",
-   "status": "unfixed"
+   "status": "fixed"
   },
   "CVE-2026-139842|perl": {
-   "fixed_version": "",
+   "fixed_version": "5.40.1-7ubuntu0.7",
    "pocket": "resolute",
    "severity": "medium",
-   "status": "unfixed"
+   "status": "fixed"
   },
   "CVE-2026-139843|perl": {
-   "fixed_version": "",
+   "fixed_version": "5.40.1-7ubuntu0.7",
    "pocket": "resolute",
    "severity": "medium",
-   "status": "unfixed"
+   "status": "fixed"
   },
   "CVE-2026-139845|perl": {
-   "fixed_version": "",
+   "fixed_version": "5.40.1-7ubuntu0.7",
    "pocket": "resolute",
    "severity": "medium",
-   "status": "unfixed"
+   "status": "fixed"
   },
   "CVE-2026-142015|qemu": {
    "fixed_version": "",
@@ -3571,6 +3577,18 @@
    "status": "unfixed"
   },
   "CVE-2026-142015|qemu-hwe": {
+   "fixed_version": "",
+   "pocket": "resolute",
+   "severity": "medium",
+   "status": "unfixed"
+  },
+  "CVE-2026-142016|qemu": {
+   "fixed_version": "",
+   "pocket": "resolute",
+   "severity": "medium",
+   "status": "unfixed"
+  },
+  "CVE-2026-142016|qemu-hwe": {
    "fixed_version": "",
    "pocket": "resolute",
    "severity": "medium",
@@ -4261,16 +4279,16 @@
    "status": "fixed"
   },
   "CVE-2026-151128|perl": {
-   "fixed_version": "",
+   "fixed_version": "5.40.1-7ubuntu0.7",
    "pocket": "resolute",
    "severity": "medium",
-   "status": "unfixed"
+   "status": "fixed"
   },
   "CVE-2026-151129|perl": {
-   "fixed_version": "",
+   "fixed_version": "5.40.1-7ubuntu0.7",
    "pocket": "resolute",
    "severity": "medium",
-   "status": "unfixed"
+   "status": "fixed"
   },
   "CVE-2026-15146|wget": {
    "fixed_version": "1.25.0-2ubuntu4.3",
@@ -4337,6 +4355,36 @@
    "pocket": "resolute",
    "severity": "medium",
    "status": "fixed"
+  },
+  "CVE-2026-154626|shim-signed": {
+   "fixed_version": "",
+   "pocket": "resolute",
+   "severity": "medium",
+   "status": "unfixed"
+  },
+  "CVE-2026-154739|sqlite3": {
+   "fixed_version": "",
+   "pocket": "resolute",
+   "severity": "medium",
+   "status": "unfixed"
+  },
+  "CVE-2026-154740|sqlite3": {
+   "fixed_version": "",
+   "pocket": "resolute",
+   "severity": "medium",
+   "status": "unfixed"
+  },
+  "CVE-2026-154741|sqlite3": {
+   "fixed_version": "",
+   "pocket": "resolute",
+   "severity": "medium",
+   "status": "unfixed"
+  },
+  "CVE-2026-154742|sqlite3": {
+   "fixed_version": "",
+   "pocket": "resolute",
+   "severity": "medium",
+   "status": "unfixed"
   },
   "CVE-2026-15534|perl": {
    "fixed_version": "5.40.1-7ubuntu0.2",
@@ -4523,6 +4571,18 @@
    "pocket": "resolute",
    "severity": "medium",
    "status": "fixed"
+  },
+  "CVE-2026-18494|qemu": {
+   "fixed_version": "",
+   "pocket": "resolute",
+   "severity": "medium",
+   "status": "unfixed"
+  },
+  "CVE-2026-18494|qemu-hwe": {
+   "fixed_version": "",
+   "pocket": "resolute",
+   "severity": "medium",
+   "status": "unfixed"
   },
   "CVE-2026-18503|python3.14": {
    "fixed_version": "",
@@ -11239,6 +11299,18 @@
    "status": "unfixed"
   },
   "CVE-2026-61402|qemu-hwe": {
+   "fixed_version": "",
+   "pocket": "resolute",
+   "severity": "medium",
+   "status": "unfixed"
+  },
+  "CVE-2026-61403|qemu": {
+   "fixed_version": "",
+   "pocket": "resolute",
+   "severity": "medium",
+   "status": "unfixed"
+  },
+  "CVE-2026-61403|qemu-hwe": {
    "fixed_version": "",
    "pocket": "resolute",
    "severity": "medium",
@@ -46751,23 +46823,23 @@
  "release": "resolute",
  "summary": {
   "all_resolute": {
-   "cve_records": 107667,
-   "unique_cves": 22621,
-   "unique_source_packages_cve": 2571,
-   "unique_usns": 841,
-   "usn_records": 988
+   "cve_records": 108018,
+   "unique_cves": 22860,
+   "unique_source_packages_cve": 2578,
+   "unique_usns": 847,
+   "usn_records": 1000
   },
   "feeds": {
-   "cve_oval_generated": "2026-12-17T11:49:10",
+   "cve_oval_generated": "2026-12-18T09:46:44",
    "cve_oval_url": "https://security-metadata.canonical.com/oval/com.ubuntu.resolute.cve.oval.xml.bz2",
-   "usn_oval_generated": "2026-12-17T11:43:29",
+   "usn_oval_generated": "2026-12-18T09:40:27",
    "usn_oval_url": "https://security-metadata.canonical.com/oval/com.ubuntu.resolute.usn.oval.xml.bz2"
   },
-  "generated_at": "2026-12-18T16:02:20.447266+00:00",
+  "generated_at": "2026-12-19T15:12:32.865854+00:00",
   "release": "resolute",
   "scope": {
-   "cve_records": 7792,
-   "fixed": 7383,
+   "cve_records": 7804,
+   "fixed": 7400,
    "packages": [
     "apparmor",
     "apt",
@@ -46880,72 +46952,16 @@
     },
     "curl": {
      "cve_records": 62,
-     "fixed": 51,
+     "fixed": 62,
      "latest_usns": [
+      "USN-9886-1",
       "USN-8927-1",
-      "USN-8820-1",
-      "USN-8670-3"
+      "USN-8820-1"
      ],
-     "unfixed": 11,
+     "unfixed": 0,
      "unfixed_high_critical": [],
-     "unfixed_list": [
-      {
-       "id": "CVE-2026-111480",
-       "severity": "medium",
-       "usns": []
-      },
-      {
-       "id": "CVE-2026-111481",
-       "severity": "medium",
-       "usns": []
-      },
-      {
-       "id": "CVE-2026-111482",
-       "severity": "medium",
-       "usns": []
-      },
-      {
-       "id": "CVE-2026-111878",
-       "severity": "medium",
-       "usns": []
-      },
-      {
-       "id": "CVE-2026-111950",
-       "severity": "medium",
-       "usns": []
-      },
-      {
-       "id": "CVE-2026-111951",
-       "severity": "medium",
-       "usns": []
-      },
-      {
-       "id": "CVE-2026-111952",
-       "severity": "medium",
-       "usns": []
-      },
-      {
-       "id": "CVE-2026-111954",
-       "severity": "medium",
-       "usns": []
-      },
-      {
-       "id": "CVE-2026-124333",
-       "severity": "medium",
-       "usns": []
-      },
-      {
-       "id": "CVE-2026-124334",
-       "severity": "medium",
-       "usns": []
-      },
-      {
-       "id": "CVE-2026-125700",
-       "severity": "medium",
-       "usns": []
-      }
-     ],
-     "usn_records": 7
+     "unfixed_list": [],
+     "usn_records": 8
     },
     "dbus": {
      "cve_records": 5,
@@ -48032,47 +48048,16 @@
     },
     "perl": {
      "cve_records": 23,
-     "fixed": 17,
+     "fixed": 23,
      "latest_usns": [
+      "USN-9884-1",
       "USN-9806-1",
-      "USN-9471-1",
-      "USN-9006-1"
+      "USN-9471-1"
      ],
-     "unfixed": 6,
+     "unfixed": 0,
      "unfixed_high_critical": [],
-     "unfixed_list": [
-      {
-       "id": "CVE-2026-139841",
-       "severity": "medium",
-       "usns": []
-      },
-      {
-       "id": "CVE-2026-139842",
-       "severity": "medium",
-       "usns": []
-      },
-      {
-       "id": "CVE-2026-139843",
-       "severity": "medium",
-       "usns": []
-      },
-      {
-       "id": "CVE-2026-139845",
-       "severity": "medium",
-       "usns": []
-      },
-      {
-       "id": "CVE-2026-151128",
-       "severity": "medium",
-       "usns": []
-      },
-      {
-       "id": "CVE-2026-151129",
-       "severity": "medium",
-       "usns": []
-      }
-     ],
-     "usn_records": 5
+     "unfixed_list": [],
+     "usn_records": 6
     },
     "polkit": {
      "cve_records": 0,
@@ -48304,10 +48289,10 @@
      "usn_records": 2
     },
     "qemu": {
-     "cve_records": 103,
+     "cve_records": 107,
      "fixed": 0,
      "latest_usns": [],
-     "unfixed": 103,
+     "unfixed": 107,
      "unfixed_high_critical": [
       "CVE-2026-3886"
      ],
@@ -48545,6 +48530,11 @@
        "usns": []
       },
       {
+       "id": "CVE-2026-18494",
+       "severity": "medium",
+       "usns": []
+      },
+      {
        "id": "CVE-2026-18609",
        "severity": "medium",
        "usns": []
@@ -48631,6 +48621,11 @@
       },
       {
        "id": "CVE-2026-61402",
+       "severity": "medium",
+       "usns": []
+      },
+      {
+       "id": "CVE-2026-61403",
        "severity": "medium",
        "usns": []
       },
@@ -48790,6 +48785,11 @@
        "usns": []
       },
       {
+       "id": "CVE-2026-123070",
+       "severity": "medium",
+       "usns": []
+      },
+      {
        "id": "CVE-2026-124559",
        "severity": "medium",
        "usns": []
@@ -48831,6 +48831,11 @@
       },
       {
        "id": "CVE-2026-142015",
+       "severity": "medium",
+       "usns": []
+      },
+      {
+       "id": "CVE-2026-142016",
        "severity": "medium",
        "usns": []
       },
@@ -48843,10 +48848,10 @@
      "usn_records": 0
     },
     "qemu-hwe": {
-     "cve_records": 103,
+     "cve_records": 107,
      "fixed": 0,
      "latest_usns": [],
-     "unfixed": 103,
+     "unfixed": 107,
      "unfixed_high_critical": [
       "CVE-2026-3886"
      ],
@@ -49084,6 +49089,11 @@
        "usns": []
       },
       {
+       "id": "CVE-2026-18494",
+       "severity": "medium",
+       "usns": []
+      },
+      {
        "id": "CVE-2026-18609",
        "severity": "medium",
        "usns": []
@@ -49170,6 +49180,11 @@
       },
       {
        "id": "CVE-2026-61402",
+       "severity": "medium",
+       "usns": []
+      },
+      {
+       "id": "CVE-2026-61403",
        "severity": "medium",
        "usns": []
       },
@@ -49329,6 +49344,11 @@
        "usns": []
       },
       {
+       "id": "CVE-2026-123070",
+       "severity": "medium",
+       "usns": []
+      },
+      {
        "id": "CVE-2026-124559",
        "severity": "medium",
        "usns": []
@@ -49370,6 +49390,11 @@
       },
       {
        "id": "CVE-2026-142015",
+       "severity": "medium",
+       "usns": []
+      },
+      {
+       "id": "CVE-2026-142016",
        "severity": "medium",
        "usns": []
       },
@@ -49391,14 +49416,19 @@
      "usn_records": 0
     },
     "shim-signed": {
-     "cve_records": 1,
+     "cve_records": 2,
      "fixed": 0,
      "latest_usns": [],
-     "unfixed": 1,
+     "unfixed": 2,
      "unfixed_high_critical": [],
      "unfixed_list": [
       {
        "id": "CVE-2026-19411",
+       "severity": "medium",
+       "usns": []
+      },
+      {
+       "id": "CVE-2026-154626",
        "severity": "medium",
        "usns": []
       }
@@ -49428,14 +49458,14 @@
      "usn_records": 1
     },
     "sqlite3": {
-     "cve_records": 18,
+     "cve_records": 22,
      "fixed": 15,
      "latest_usns": [
       "USN-9259-1",
       "USN-8775-1",
       "USN-8565-1"
      ],
-     "unfixed": 3,
+     "unfixed": 7,
      "unfixed_high_critical": [],
      "unfixed_list": [
       {
@@ -49450,6 +49480,26 @@
       },
       {
        "id": "CVE-2026-152923",
+       "severity": "medium",
+       "usns": []
+      },
+      {
+       "id": "CVE-2026-154739",
+       "severity": "medium",
+       "usns": []
+      },
+      {
+       "id": "CVE-2026-154740",
+       "severity": "medium",
+       "usns": []
+      },
+      {
+       "id": "CVE-2026-154741",
+       "severity": "medium",
+       "usns": []
+      },
+      {
+       "id": "CVE-2026-154742",
        "severity": "medium",
        "usns": []
       }
@@ -49485,22 +49535,17 @@
      "usn_records": 0
     },
     "systemd": {
-     "cve_records": 5,
+     "cve_records": 4,
      "fixed": 3,
      "latest_usns": [
       "USN-8626-1"
      ],
-     "unfixed": 2,
+     "unfixed": 1,
      "unfixed_high_critical": [],
      "unfixed_list": [
       {
        "id": "CVE-2026-40228",
        "severity": "low",
-       "usns": []
-      },
-      {
-       "id": "CVE-2026-121876",
-       "severity": "medium",
        "usns": []
       }
      ],
@@ -49612,10 +49657,10 @@
      "usn_records": 1
     }
    },
-   "unfixed_or_unknown": 409,
-   "unique_cves": 7614,
-   "unique_usns": 78,
-   "usn_records": 78
+   "unfixed_or_unknown": 404,
+   "unique_cves": 7622,
+   "unique_usns": 80,
+   "usn_records": 80
   }
  },
  "usn": {
@@ -50006,6 +50051,16 @@
   },
   "USN-9815-1|dpkg": {
    "fixed_version": "1.23.7ubuntu1.1",
+   "pocket": "resolute",
+   "status": "fixed"
+  },
+  "USN-9884-1|perl": {
+   "fixed_version": "5.40.1-7ubuntu0.7",
+   "pocket": "resolute",
+   "status": "fixed"
+  },
+  "USN-9886-1|curl": {
+   "fixed_version": "8.18.0-1ubuntu2.9",
    "pocket": "resolute",
    "status": "fixed"
   }
