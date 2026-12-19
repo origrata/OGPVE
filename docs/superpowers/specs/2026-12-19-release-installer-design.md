@@ -1,7 +1,7 @@
 # Desain: Installer satu-baris dari GitHub Releases
 
 **Tanggal:** 2026-12-19
-**Status:** draf untuk approval (sudah memasukkan hasil builder check + jawaban owner)
+**Status:** Disetujui (2026-12-19) — terimplementasi oleh `docs/superpowers/plans/2026-12-19-release-installer-plan.md`
 **Spec terkait:** hasil audit dependensi fresh Ubuntu 26.04 cloud image (ringkasan di bagian Constraints)
 
 ## Intent & Why

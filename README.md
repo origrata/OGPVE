@@ -61,6 +61,21 @@ Konfigurasi lewat flag CLI atau env `OGPVE_API_LISTEN`, `OGPVE_DB_PATH`,
 `OGPVE_AGENT_URL`, `OGPVE_AGENT_LISTEN`, `OGPVE_CVE_SCOPE`, `OGPVE_DISK_PATH`
 (lihat `internal/config`).
 
+### Install di node (Ubuntu 26.04)
+
+Untuk node **Ubuntu Server 26.04 LTS (x86_64) fresh** — tanpa Go/Node/repo di target:
+
+```bash
+curl -fsSL https://github.com/origrata/OGPVE/releases/latest/download/install.sh | sudo bash
+```
+
+Installer dari rilis terbaru mengunduh aset (binary, unit systemd, daftar paket CVE) dari
+GitHub Releases, memverifikasi SHA-256 **sebelum perubahan sistem apa pun**, lalu memasang
+paket host (QEMU/KVM, OVMF, LXC, …), user `ogpve`, dan menyalakan service `ogpve-api`
+(port default 8006) + `ogpve-agent`. Password admin pertama dibuat acak dan dicetak sekali
+di log — catat lalu ganti dari UI: `journalctl -u ogpve-api | grep -i password`. Pin versi,
+Docker (`--with-docker`), uninstall, dan bridge fisik → [`deploy/README.md`](deploy/README.md).
+
 ## Struktur
 
 ```text

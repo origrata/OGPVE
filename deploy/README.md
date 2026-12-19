@@ -1,6 +1,70 @@
 # Deploy OGPVE ke node Ubuntu 26.04 LTS
 
-## Installer (disarankan)
+## Installer satu-baris (node fresh, dari GitHub Release)
+
+Untuk node **Ubuntu Server 26.04 LTS (x86_64)** dengan akses internet dan KVM aktif di firmware:
+
+```bash
+curl -fsSL https://github.com/origrata/OGPVE/releases/latest/download/install.sh | sudo bash
+```
+
+Skrip mengunduh aset rilis (`ogpve-api`, `ogpve-agent`, unit systemd, `ogpve-packages.txt`)
+dari Releases `origrata/OGPVE`, memverifikasi SHA-256 **sebelum perubahan sistem apa pun**,
+lalu memasang: paket host, user `ogpve` (grup kvm), konfigurasi LXC unprivileged, override
+AppArmor, kedua service, dan health check. **Jalankan ulang aman = upgrade** (service
+di-stop sebelum binary diganti; konfigurasi & data yang ada tidak disentuh).
+
+### Varian
+
+```bash
+# Pin versi rilis (disarankan untuk produksi; bentuk flag yang utama —
+# env tidak melewati pipe curl):
+curl -fsSL https://github.com/origrata/OGPVE/releases/latest/download/install.sh | sudo bash -s -- --version v0.1.0
+
+# Dengan Docker Engine — fitur container Docker aktif (lihat catatan keamanan di bawah):
+curl -fsSL https://github.com/origrata/OGPVE/releases/latest/download/install.sh | sudo bash -s -- --with-docker
+
+# Copot pemasangan (data & storage TETAP):
+curl -fsSL https://github.com/origrata/OGPVE/releases/latest/download/install.sh | sudo bash -s -- --uninstall
+
+# Bridge fisik vmbr0 dari NIC (konfirmasi interaktif; lihat seksi Bridge):
+curl -fsSL https://github.com/origrata/OGPVE/releases/latest/download/install.sh | sudo bash -s -- --bridge-iface enp2s0f0
+```
+
+Semua flag: `--help`. Pratinjau tanpa mengubah apa pun: `--dry-run`.
+
+### Secret dan baris install
+
+Alur utama **tidak butuh secret di baris**: API membuat password admin acak dan mencetaknya
+sekali di log (`journalctl -u ogpve-api | grep -i password`) — catat lalu segera ganti dari UI.
+
+Bila ingin menyetel password di muka, bentuk
+
+```bash
+curl -fsSL https://github.com/origrata/OGPVE/releases/latest/download/install.sh | sudo OGPVE_ADMIN_PASSWORD='...' bash
+```
+
+menaruh nilai itu di argv/`ps` dan history shell. Pakai hanya bila menerima risiko itu;
+alternatif yang lebih aman adalah alur password acak di atas.
+
+### Docker (opsional, `--with-docker`)
+
+`--with-docker` memasang `docker.io` (arsip Ubuntu), menempatkan user `ogpve` ke grup
+`docker` — **setara root di host** (socket daemon) — dan me-restart agent agar fitur
+container Docker hidup di panel Containers. Tanpa flag itu Docker tidak disentuh sama
+sekali dan opsi Docker di panel nonaktif dengan hint. Alternatif manual bila Docker
+sudah terpasang sendiri:
+
+```bash
+sudo apt install -y docker.io && sudo systemctl enable --now docker
+sudo usermod -aG docker ogpve && sudo systemctl restart ogpve-agent
+```
+
+## Installer dari checkout repo (alur dev)
+
+Untuk pengembangan atau node yang tidak mengambil dari GitHub Releases: bangun dulu
+(`make build`), lalu jalankan installer dari checkout ini. Perilakunya setara satu-baris
+(satu skrip yang sama, dua mode — binary bisa dari `bin/` lokal).
 
 Di node **Ubuntu Server 26.04 LTS (x86_64)** yang sudah terpasang (± KVM aktif di BIOS):
 
