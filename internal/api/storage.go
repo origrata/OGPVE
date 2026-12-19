@@ -9,10 +9,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	urlpkg "net/url"
 	"os"
 	"os/exec"
-	"path"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -136,53 +134,11 @@ func (s *Server) handleDeleteStorage(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"status": "deleted"})
 }
 
-func validateUploadFilename(kind, filename string) error {
-	if filename == "" || filename != filepath.Base(filename) || strings.ContainsAny(filename, "/\\\n\r") {
-		return errors.New("filename tidak valid (hanya nama berkas polos)")
-	}
-	ext := strings.ToLower(filepath.Ext(filename))
-	switch kind {
-	case "iso":
-		if ext != ".iso" {
-			return errors.New("kind=iso hanya menerima .iso")
-		}
-	case "import":
-		switch ext {
-		case ".qcow2", ".raw", ".img", ".vmdk":
-		default:
-			return errors.New("kind=import menerima .qcow2/.raw/.img/.vmdk")
-		}
-	default:
-		return fmt.Errorf("kind tidak dikenal: %s", kind)
-	}
-	return nil
-}
-
 func kindDir(kind string) string {
 	if kind == "import" {
 		return "import"
 	}
 	return "iso"
-}
-
-// validateHTTPSImportURL adalah sisi API dari validasi URL import (versi
-// dialer berjalan di agent, lihat internal/hypervisor): hanya https,
-// host ada, tanpa userinfo.
-func validateHTTPSImportURL(raw string) (*urlpkg.URL, error) {
-	u, err := urlpkg.Parse(raw)
-	if err != nil {
-		return nil, fmt.Errorf("URL tidak valid: %w", err)
-	}
-	if u.Scheme != "https" {
-		return nil, errors.New("hanya URL https yang diizinkan")
-	}
-	if u.User != nil {
-		return nil, errors.New("URL dengan userinfo ditolak")
-	}
-	if u.Hostname() == "" {
-		return nil, errors.New("URL tanpa host")
-	}
-	return u, nil
 }
 
 type importURLParams struct {
@@ -215,20 +171,20 @@ func (s *Server) handleImportURL(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad_request", "body JSON tidak valid")
 		return
 	}
-	u, err := validateHTTPSImportURL(in.URL)
+	u, err := vmimg.ValidateImportURL(in.URL)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
 	filename := in.Filename
 	if filename == "" {
-		filename = path.Base(u.Path)
-		if filename == "." || filename == "/" {
+		filename = vmimg.ImportFilenameFromURL(u)
+		if filename == "" {
 			writeError(w, http.StatusBadRequest, "bad_request", "URL tidak memuat nama berkas; isi filename secara eksplisit")
 			return
 		}
 	}
-	if err := validateUploadFilename("import", filename); err != nil {
+	if err := vmimg.ValidateUploadFilename("import", filename); err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
@@ -273,7 +229,7 @@ func (s *Server) handleUploadContent(w http.ResponseWriter, r *http.Request) {
 		kind = "iso"
 	}
 	filename := r.URL.Query().Get("filename")
-	if err := validateUploadFilename(kind, filename); err != nil {
+	if err := vmimg.ValidateUploadFilename(kind, filename); err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}

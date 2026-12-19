@@ -12,10 +12,9 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
-	"net/url"
 	"os"
-	"path"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"ogpve/internal/db"
@@ -24,13 +23,40 @@ import (
 )
 
 // validateIP menolak alamat non-publik: privat, loopback, link-local,
-// multicast, unspecified — termasuk bentuk IPv4-mapped IPv6.
+// multicast, unspecified — termasuk bentuk IPv4-mapped IPv6 dan seluruh
+// rentang khusus IANA (CGNAT, dokumentasi, benchmark, 6to4/NAT64/Teredo,
+// sisaan IPv4-compatible) yang tidak tertangkap predikat bawaan netip.
 func validateIP(ip netip.Addr) error {
 	ip = ip.Unmap()
 	if ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalMulticast() || ip.IsLinkLocalUnicast() || ip.IsMulticast() || ip.IsUnspecified() {
 		return fmt.Errorf("alamat %s bukan alamat publik", ip.String())
 	}
+	for _, pfx := range deniedPrefixes {
+		if pfx.Contains(ip) {
+			return fmt.Errorf("alamat %s bukan alamat publik", ip.String())
+		}
+	}
 	return nil
+}
+
+var deniedPrefixes = []netip.Prefix{
+	// IPv4 khusus (RFC 6890 dkk.)
+	netip.MustParsePrefix("0.0.0.0/8"),
+	netip.MustParsePrefix("100.64.0.0/10"),
+	netip.MustParsePrefix("192.0.0.0/24"),
+	netip.MustParsePrefix("192.0.2.0/24"),
+	netip.MustParsePrefix("198.18.0.0/15"),
+	netip.MustParsePrefix("198.51.100.0/24"),
+	netip.MustParsePrefix("203.0.113.0/24"),
+	netip.MustParsePrefix("240.0.0.0/4"),
+	// IPv6 khusus: sisaan kompatibel-IPv4 ::/96 (post-Unmap), NAT64, 6to4, Teredo, dokumentasi
+	netip.MustParsePrefix("::/96"),
+	netip.MustParsePrefix("64:ff9b::/96"),
+	netip.MustParsePrefix("64:ff9b:1::/48"),
+	netip.MustParsePrefix("100::/64"),
+	netip.MustParsePrefix("2001::/32"),
+	netip.MustParsePrefix("2001:db8::/32"),
+	netip.MustParsePrefix("2002::/16"),
 }
 
 // ssrfDialContext me-resolve host lalu hanya men-dial IP yang lolos validateIP
@@ -91,44 +117,18 @@ func newGuardedClient(allowPrivate bool) *http.Client {
 			TLSHandshakeTimeout: 15 * time.Second,
 		},
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if len(via) >= 5 {
+			if len(via) > 5 {
 				return errors.New("redirect melebihi 5 kali")
 			}
 			if req.URL.Scheme != "https" {
 				return errors.New("redirect ke skema non-https ditolak")
 			}
+			if req.URL.User != nil {
+				return errors.New("redirect dengan userinfo ditolak")
+			}
 			return nil
 		},
 	}
-}
-
-// validateImportURL memastikan URL layak untuk diunduh server: skema https,
-// host ada, tanpa userinfo.
-func validateImportURL(raw string) (*url.URL, error) {
-	u, err := url.Parse(raw)
-	if err != nil {
-		return nil, fmt.Errorf("URL tidak valid: %w", err)
-	}
-	if u.Scheme != "https" {
-		return nil, errors.New("hanya URL https yang diizinkan")
-	}
-	if u.User != nil {
-		return nil, errors.New("URL dengan userinfo ditolak")
-	}
-	if u.Hostname() == "" {
-		return nil, errors.New("URL tanpa host")
-	}
-	return u, nil
-}
-
-// importFilenameFromURL menurunkan nama berkas dari basename path URL;
-// kosong bila path tidak punya basename berkas.
-func importFilenameFromURL(u *url.URL) string {
-	base := path.Base(u.Path)
-	if base == "." || base == "/" {
-		return ""
-	}
-	return base
 }
 
 // maxImportBytes membatasi satu unduhan import URL (samakan batas upload manual).
@@ -171,6 +171,14 @@ func (p *progressWriter) Write(b []byte) (int, error) {
 // unduhan) adalah error dan berkas lama tidak disentuh. Pada error apa pun
 // berkas temp dibersihkan; tidak ada berkas final baru yang tertinggal.
 func downloadImport(ctx context.Context, client *http.Client, storagePath, rawurl, filename string, maxBytes int64, progress func(int)) (string, int64, string, error) {
+	// Params task tidak dipercaya: validasi ulang di sini (endpoint khusus
+	// juga memvalidasi, tetapi handler tidak boleh bergantung padanya).
+	if _, err := vmimg.ValidateImportURL(rawurl); err != nil {
+		return "", 0, "", err
+	}
+	if err := vmimg.ValidateUploadFilename("import", filename); err != nil {
+		return "", 0, "", err
+	}
 	dir := filepath.Join(storagePath, "import")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", 0, "", err
@@ -228,14 +236,22 @@ func downloadImport(ctx context.Context, client *http.Client, storagePath, rawur
 		return "", 0, "", fmt.Errorf("berkas unduhan bukan disk image yang valid: %w", err)
 	}
 	finalPath := filepath.Join(dir, filename)
-	if _, err := os.Stat(finalPath); err == nil {
+	// Defense-in-depth: path final wajib tepat di dalam folder import/.
+	rel, err := filepath.Rel(dir, finalPath)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		_ = os.Remove(tmpPath)
-		return "", 0, "", errors.New("berkas dengan nama itu sudah ada di disk storage")
+		return "", 0, "", errors.New("path final di luar folder import")
 	}
-	if err := os.Rename(tmpPath, finalPath); err != nil {
+	// Link bersifat atomik terhadap nama yang sudah ada (EEXIST), menutup
+	// race Stat->Rename; rename biasa POSIX dapat menimpa berkas pemenang.
+	if err := os.Link(tmpPath, finalPath); err != nil {
 		_ = os.Remove(tmpPath)
+		if errors.Is(err, os.ErrExist) {
+			return "", 0, "", errors.New("berkas dengan nama itu sudah ada di disk storage")
+		}
 		return "", 0, "", err
 	}
+	_ = os.Remove(tmpPath)
 	return finalPath, size, hex.EncodeToString(hash.Sum(nil)), nil
 }
 
@@ -251,6 +267,9 @@ func (m *Manager) handleImportURL(tc *task.Context) error {
 	if err != nil {
 		return fmt.Errorf("storage %d tidak ditemukan: %w", p.StorageID, err)
 	}
+	if !st.Enabled {
+		return errors.New("storage nonaktif")
+	}
 	finalPath, size, shaHex, err := downloadImport(tc.Ctx(), newGuardedClient(false), st.Path, p.URL, p.Filename, maxImportBytes, tc.Progress)
 	if err != nil {
 		return err
@@ -263,5 +282,43 @@ func (m *Manager) handleImportURL(tc *task.Context) error {
 	}
 	tc.Log("master import terdaftar: %s (%d byte)", p.Filename, size)
 	tc.Progress(100)
+	return nil
+}
+
+// sweepDownloadTempsInDir menghapus berkas temp unduhan (.download-*) di satu
+// folder import/ dan mengembalikan jumlah yang terhapus. Berkas .upload-*
+// milik proses API tidak disentuh (upload manual berjalan di proses lain).
+func sweepDownloadTempsInDir(dir string) int {
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return 0
+	}
+	n := 0
+	for _, e := range ents {
+		if e.IsDir() || !strings.HasPrefix(e.Name(), ".download-") {
+			continue
+		}
+		if err := os.Remove(filepath.Join(dir, e.Name())); err == nil {
+			n++
+		}
+	}
+	return n
+}
+
+// SweepDownloadTemps membersihkan temp unduhan yatim di semua storage —
+// dipanggil agent saat startup, sebelum worker mulai meng-claim task,
+// sehingga tidak ada unduhan aktif yang tersapu.
+func SweepDownloadTemps(ctx context.Context, store *db.Store) error {
+	storages, err := store.ListStorages(ctx)
+	if err != nil {
+		return err
+	}
+	total := 0
+	for _, st := range storages {
+		total += sweepDownloadTempsInDir(filepath.Join(st.Path, "import"))
+	}
+	if total > 0 {
+		fmt.Printf("sweep: %d berkas temp unduhan yatim dibersihkan\n", total)
+	}
 	return nil
 }

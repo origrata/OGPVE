@@ -8,8 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -257,4 +259,56 @@ func ExpectedImportFormat(path, filename string) (string, error) {
 	default:
 		return "", errors.New("format berkas import tidak didukung: " + filename)
 	}
+}
+
+// ValidateUploadFilename memvalidasi nama berkas konten storage per kind.
+func ValidateUploadFilename(kind, filename string) error {
+	if filename == "" || filename != filepath.Base(filename) || strings.ContainsAny(filename, "/\\\n\r") {
+		return errors.New("filename tidak valid (hanya nama berkas polos)")
+	}
+	ext := strings.ToLower(filepath.Ext(filename))
+	switch kind {
+	case "iso":
+		if ext != ".iso" {
+			return errors.New("kind=iso hanya menerima .iso")
+		}
+	case "import":
+		switch ext {
+		case ".qcow2", ".raw", ".img", ".vmdk":
+		default:
+			return errors.New("kind=import menerima .qcow2/.raw/.img/.vmdk")
+		}
+	default:
+		return fmt.Errorf("kind tidak dikenal: %s", kind)
+	}
+	return nil
+}
+
+// validateImportURL memastikan URL layak untuk diunduh server: skema https,
+// host ada, tanpa userinfo.
+func ValidateImportURL(raw string) (*url.URL, error) {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return nil, fmt.Errorf("URL tidak valid: %w", err)
+	}
+	if u.Scheme != "https" {
+		return nil, errors.New("hanya URL https yang diizinkan")
+	}
+	if u.User != nil {
+		return nil, errors.New("URL dengan userinfo ditolak")
+	}
+	if u.Hostname() == "" {
+		return nil, errors.New("URL tanpa host")
+	}
+	return u, nil
+}
+
+// importFilenameFromURL menurunkan nama berkas dari basename path URL;
+// kosong bila path tidak punya basename berkas.
+func ImportFilenameFromURL(u *url.URL) string {
+	base := path.Base(u.Path)
+	if base == "." || base == "/" {
+		return ""
+	}
+	return base
 }

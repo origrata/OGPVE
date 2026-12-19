@@ -45,7 +45,9 @@ var allowedTaskTypes = map[string]bool{
 	"ct.snapshot.rollback":   true,
 	"ct.snapshot.delete":     true,
 	"ct.clone":               true,
-	"storage.import-url":     true,
+	// storage.import-url sengaja TIDAK ada di sini: hanya endpoint khusus
+	// /storages/{id}/import-url yang boleh mengantrekan (validasi penuh +
+	// resource key); handler tetap memvalidasi ulang params dari DB.
 }
 
 const inventoryResourceKey = "node:local:inventory"
@@ -139,8 +141,6 @@ func privilegeForTaskType(taskType string) authz.Privilege {
 		return authz.PrivVMClone
 	case "ct.snapshot.create", "ct.snapshot.delete":
 		return authz.PrivVMSnapshot
-	case "storage.import-url":
-		return authz.PrivDatastoreAllocate
 	case "ct.snapshot.rollback":
 		return authz.PrivVMSnapshotRollback
 	default: // vm.start/stop/shutdown/reset/suspend/resume, ct.start/stop/...

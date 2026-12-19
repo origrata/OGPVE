@@ -643,3 +643,13 @@ func TestImportFromURLValidation(t *testing.T) {
 }
 
 func itoa64(v int64) string { return strconv.FormatInt(v, 10) }
+
+func TestImportURLNotQueueableViaGenericTasks(t *testing.T) {
+	h := testServer(t, "http://127.0.0.1:9")
+	cookie := loginCookie(t, h, "admin", "benar")
+	rec := doJSON(t, h, cookie, http.MethodPost, "/api/v1/tasks",
+		`{"type":"storage.import-url","params":{"storage_id":1,"url":"http://example.com/x.qcow2","filename":"../escape.qcow2"}}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("antre via /tasks generik -> %d, harap 400 (hanya endpoint khusus yang boleh)", rec.Code)
+	}
+}

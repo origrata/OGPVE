@@ -85,6 +85,11 @@ func main() {
 	for typ, h := range ctManager.Handlers() {
 		handlers[typ] = h
 	}
+	// Bersihkan temp unduhan yatim dari proses agent sebelumnya sebelum
+	// worker mulai (sesudah ini worker adalah satu-satunya penulis .download-*).
+	if err := hypervisor.SweepDownloadTemps(ctx, store); err != nil {
+		logger.Warn("sweep temp unduhan gagal", "error", err)
+	}
 	worker := &task.Worker{
 		Store:    store,
 		NodeID:   hostname,
