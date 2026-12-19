@@ -1,14 +1,36 @@
 #!/usr/bin/env bash
 # Installer node OGPVE untuk Ubuntu Server 26.04 LTS (x86_64).
 #
-# Idempotent: menjalankan ulang aman (env yang ada tidak ditimpa, data tidak disentuh).
+# Dua mode:
+#   - Mode rilis (curl | bash, atau dijalankan di luar checkout repo): semua aset
+#     (binary, unit systemd, daftar paket CVE) diunduh dari GitHub Releases
+#     origrata/OGPVE dan diverifikasi SHA-256 SEBELUM perubahan sistem apa pun.
+#       curl -fsSL https://github.com/origrata/OGPVE/releases/latest/download/install.sh | sudo bash
+#   - Mode repo (dijalankan dari checkout repo ini): unit + daftar paket CVE lokal,
+#     binary dari bin/ lokal bila ada; tanpa bin/ binary tetap diunduh dari rilis.
+#     sudo ./deploy/install.sh
+#
+# Idempotent: menjalankan ulang aman (env yang ada tidak ditimpa, data tidak disentuh,
+# service di-stop sebelum binary diganti agar upgrade mulus).
 #   sudo ./deploy/install.sh
 #   sudo ./deploy/install.sh --bridge-iface enp2s0f0    # buat vmbr0 dari NIC fisik
+#   sudo ./deploy/install.sh --version v0.1.0           # pin versi rilis
 #   ./deploy/install.sh --dry-run --force-os           # tanpa mengubah apa pun
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+# ---------------------------------------------------------------- mode repo/rilis
+# Di bawah `curl | bash` BASH_SOURCE tidak terdefinisi → guard :- wajib (set -u).
+SCRIPT_SRC="${BASH_SOURCE[0]:-}"
+SCRIPT_DIR=""
+REPO_ROOT=""
+REPO_MODE=0
+if [[ -n "${SCRIPT_SRC}" ]]; then
+  SCRIPT_DIR="$(cd "$(dirname "${SCRIPT_SRC}")" && pwd)"
+  REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+  if [[ -d "${REPO_ROOT}/deploy/systemd" && -f "${REPO_ROOT}/scripts/cve/ogpve-packages.txt" ]]; then
+    REPO_MODE=1
+  fi
+fi
 
 DRY_RUN=0
 FORCE_OS=0
@@ -19,12 +41,15 @@ STORAGE_PATH="/var/lib/ogpve/storage"
 API_LISTEN_DEFAULT="0.0.0.0:8006"
 BRIDGE_NAME="vmbr0"
 BRIDGE_IFACE=""
+VERSION_PIN="${OGPVE_VERSION:-}"
+WORK=""
 
 usage() {
   cat <<'EOF'
 OGPVE installer — node Ubuntu Server 26.04 LTS
 
   sudo ./deploy/install.sh [opsi]
+  curl -fsSL https://github.com/origrata/OGPVE/releases/latest/download/install.sh | sudo bash [opsi via: sudo bash -s -- ...]
 
 Opsi:
   --dry-run                 cetak semua aksi tanpa mengubah sistem
@@ -37,6 +62,8 @@ Opsi:
                             (WAJIB konfirmasi interaktif/env OGPVE_CONFIRM_BRIDGE=1;
                              peringatan: IP host pada NIC itu harus dipindah ke bridge)
   --admin-user NAME         username admin pertama (default admin)
+  --version V               pin versi rilis yang dipasang (default: rilis terbaru;
+                            env setara OGPVE_VERSION)
   --yes                     jawab ya untuk semua konfirmasi
   --uninstall               berhenti/nonaktifkan service & hapus unit+binary (data tetap)
   -h, --help                tampilkan bantuan ini
@@ -44,6 +71,7 @@ Opsi:
 Env khusus:
   OGPVE_ADMIN_PASSWORD      password admin pertama (bila tidak diisi, API membuat
                             password acak dan mencetaknya sekali di log jurnal)
+  OGPVE_VERSION             versi rilis yang dipasang (setara --version V)
 EOF
 }
 
@@ -59,12 +87,23 @@ while [[ $# -gt 0 ]]; do
     --bridge) shift; BRIDGE_NAME="${1:?--bridge butuh nilai}" ;;
     --bridge-iface) shift; BRIDGE_IFACE="${1:?--bridge-iface butuh nilai}" ;;
     --admin-user) shift; ADMIN_USER_FLAG="${1:?--admin-user butuh nilai}" ;;
+    --version) shift; VERSION_PIN="${1:?--version butuh nilai}" ;;
     -h|--help) usage; exit 0 ;;
     *) echo "opsi tidak dikenal: $1" >&2; usage >&2; exit 2 ;;
   esac
   shift
 done
 ADMIN_USER_FLAG="${ADMIN_USER_FLAG:-admin}"
+VERSION_PIN="${VERSION_PIN:-${OGPVE_VERSION:-}}"
+
+# RELEASE_BASE bergantung pada VERSION_PIN yang sudah final (pasca-parsing) —
+# dihitung DI SINI, bukan di atas skrip (bug: dihitung terlalu awal = selalu "latest").
+RELEASE_REPO="origrata/OGPVE"
+if [[ -n "${VERSION_PIN}" ]]; then
+  RELEASE_BASE="https://github.com/${RELEASE_REPO}/releases/download/${VERSION_PIN}"
+else
+  RELEASE_BASE="https://github.com/${RELEASE_REPO}/releases/latest/download"
+fi
 
 run() {
   printf '+ %s\n' "$*"
@@ -79,14 +118,16 @@ die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
 confirm() {
   # $1 = pertanyaan. Mengembalikan 0 bila boleh lanjut.
+  # Dibaca dari /dev/tty, BUKAN stdin: di bawah `curl | bash` stdin adalah badan
+  # skrip — membacanya akan "memakan" baris skrip berikutnya.
   if [[ "${ASSUME_YES}" -eq 1 || "${OGPVE_CONFIRM_BRIDGE:-}" == "1" ]]; then
     return 0
   fi
-  if [[ ! -t 0 ]]; then
+  if [[ ! -e /dev/tty ]]; then
     return 1
   fi
   local ans
-  read -r -p "$1 [y/N] " ans
+  read -r -p "$1 [y/N] " ans < /dev/tty || return 1
   [[ "${ans}" == "y" || "${ans}" == "Y" ]]
 }
 
@@ -123,19 +164,67 @@ if [[ "${UNINSTALL}" -eq 1 ]]; then
   exit 0
 fi
 
-# ---------------------------------------------------------------- binary
-API_BIN="${REPO_ROOT}/bin/ogpve-api"
-AGENT_BIN="${REPO_ROOT}/bin/ogpve-agent"
-if [[ ! -x "${API_BIN}" || ! -x "${AGENT_BIN}" ]]; then
-  if command -v go >/dev/null 2>&1; then
-    echo "Binary belum ada — membangun dari sumber dengan go..."
-    run mkdir -p "${REPO_ROOT}/bin"
-    if [[ "${DRY_RUN}" -eq 0 ]]; then
-      (cd "${REPO_ROOT}" && go build -o bin/ogpve-api ./cmd/ogpve-api && go build -o bin/ogpve-agent ./cmd/ogpve-agent)
-    fi
+# ---------------------------------------------------------------- aset instalasi
+# Sumber aset: mode repo memakai file lokal; yang tidak tersedia lokal diunduh dari
+# GitHub Releases dan DIVERIFIKASI SHA-256 sebelum mutasi sistem pertama (binary
+# yang korup/salah versi tidak pernah menyentuh sistem).
+API_BIN=""
+AGENT_BIN=""
+API_UNIT=""
+AGENT_UNIT=""
+PKG_LIST=""
+DOWNLOAD_ASSETS=()
+
+if [[ "${REPO_MODE}" -eq 1 && -x "${REPO_ROOT}/bin/ogpve-api" && -x "${REPO_ROOT}/bin/ogpve-agent" ]]; then
+  API_BIN="${REPO_ROOT}/bin/ogpve-api"
+  AGENT_BIN="${REPO_ROOT}/bin/ogpve-agent"
+else
+  DOWNLOAD_ASSETS+=(ogpve-api-linux-amd64 ogpve-agent-linux-amd64)
+fi
+
+if [[ "${REPO_MODE}" -eq 1 ]]; then
+  API_UNIT="${REPO_ROOT}/deploy/systemd/ogpve-api.service"
+  AGENT_UNIT="${REPO_ROOT}/deploy/systemd/ogpve-agent.service"
+  PKG_LIST="${REPO_ROOT}/scripts/cve/ogpve-packages.txt"
+else
+  DOWNLOAD_ASSETS+=(ogpve-api.service ogpve-agent.service ogpve-packages.txt)
+fi
+
+if [[ ${#DOWNLOAD_ASSETS[@]} -gt 0 ]]; then
+  DOWNLOAD_ASSETS+=(sha256sums.txt)
+  if [[ "${DRY_RUN}" -eq 1 ]]; then
+    # Dry-run: cetak rencana unduh tanpa menyentuh jaringan/sistem.
+    WORK="<tempdir>"
+    for asset in "${DOWNLOAD_ASSETS[@]}"; do
+      run curl -fsSL "${RELEASE_BASE}/${asset}" -o "${WORK}/${asset}"
+    done
+    run sha256sum -c --ignore-missing "${WORK}/sha256sums.txt"
   else
-    die "bin/ogpve-api & bin/ogpve-agent belum ada dan 'go' tidak ditemukan. Jalankan 'make build' dulu."
+    # Cek arsitektur paling awal di jalur unduh nyata: aset rilis hanya amd64.
+    # (Mode repo dengan bin/ lokal TIDAK melewati sini — build native arm64 valid.)
+    if [[ "$(uname -m)" != "x86_64" ]]; then
+      die "aset rilis amd64 saja; arsitektur ini $(uname -m) — jalankan dari checkout repo (mode repo) atau tunggu aset arm64"
+    fi
+    WORK="$(mktemp -d)"
+    trap 'rm -rf "${WORK}"' EXIT
+    for asset in "${DOWNLOAD_ASSETS[@]}"; do
+      echo "Mengunduh ${RELEASE_BASE}/${asset} ..."
+      curl -fsSL "${RELEASE_BASE}/${asset}" -o "${WORK}/${asset}" || die "unduh aset gagal: ${asset} — periksa koneksi dan versi (basis: ${RELEASE_BASE})"
+    done
+    # --ignore-missing: mode repo tanpa bin/ hanya mengunduh sebagian aset;
+    # semua yang diunduh tetap diverifikasi penuh.
+    (cd "${WORK}" && sha256sum -c --ignore-missing sha256sums.txt) || die "verifikasi SHA-256 aset rilis gagal — tidak ada perubahan sistem yang dilakukan"
   fi
+fi
+
+if [[ -z "${API_BIN}" ]]; then
+  API_BIN="${WORK}/ogpve-api-linux-amd64"
+  AGENT_BIN="${WORK}/ogpve-agent-linux-amd64"
+fi
+if [[ -z "${API_UNIT}" ]]; then
+  API_UNIT="${WORK}/ogpve-api.service"
+  AGENT_UNIT="${WORK}/ogpve-agent.service"
+  PKG_LIST="${WORK}/ogpve-packages.txt"
 fi
 
 # ---------------------------------------------------------------- paket host
@@ -145,7 +234,7 @@ PACKAGES=(
   bridge-utils iproute2 iptables nftables socat
   lvm2 thin-provisioning-tools nfs-common open-iscsi
   ca-certificates curl wget tar gzip xz-utils zstd
-  apparmor-utils
+  apparmor-utils openssl ubuntu-advantage-tools
 )
 if [[ "${SKIP_APT}" -eq 0 ]]; then
   run apt-get update
@@ -184,11 +273,16 @@ done
 run install -d -o root -g ogpve -m 0750 /etc/ogpve
 
 # ---------------------------------------------------------------- binary & konfigurasi
+# Upgrade safety: hentikan service lebih dulu agar binary yang sedang berjalan
+# tidak diganti di bawah proses (ETXTBSY) dan tidak terjadi service campur versi.
+if [[ -f /etc/systemd/system/ogpve-api.service || -f /etc/systemd/system/ogpve-agent.service ]]; then
+  run systemctl stop ogpve-api.service ogpve-agent.service || true
+fi
 run install -D -m 0755 "${API_BIN}" /usr/local/bin/ogpve-api
 run install -D -m 0755 "${AGENT_BIN}" /usr/local/bin/ogpve-agent
-run install -D -m 0644 "${SCRIPT_DIR}/systemd/ogpve-api.service" /etc/systemd/system/ogpve-api.service
-run install -D -m 0644 "${SCRIPT_DIR}/systemd/ogpve-agent.service" /etc/systemd/system/ogpve-agent.service
-run install -D -m 0644 "${REPO_ROOT}/scripts/cve/ogpve-packages.txt" /etc/ogpve/ogpve-packages.txt
+run install -D -m 0644 "${API_UNIT}" /etc/systemd/system/ogpve-api.service
+run install -D -m 0644 "${AGENT_UNIT}" /etc/systemd/system/ogpve-agent.service
+run install -D -m 0644 "${PKG_LIST}" /etc/ogpve/ogpve-packages.txt
 
 write_env_if_absent() {
   local file="$1"; shift
@@ -326,6 +420,11 @@ if [[ "${DRY_RUN}" -eq 0 ]]; then
     kvm-ok || warn "kvm-ok melaporkan masalah virtualisasi (periksa BIOS/firmware & modul kvm)."
   fi
 fi
+
+# ---------------------------------------------------------------- versi terpasang
+echo "versi terpasang: ${VERSION_PIN:-latest (resolves ke rilis terbaru)}"
+run ogpve-api -version || true
+run ogpve-agent -version || true
 
 cat <<EOF
 
