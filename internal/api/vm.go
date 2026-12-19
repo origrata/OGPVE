@@ -422,12 +422,37 @@ func (s *Server) handleResizeDisk(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad_request", "ukuran disk harus 1..4096 GB")
 		return
 	}
-	if detail.VM.Status != "stopped" {
-		writeError(w, http.StatusConflict, "vm_not_stopped", "VM harus berhenti untuk mengubah ukuran disk")
-		return
-	}
 	if disk.Readonly {
 		writeError(w, http.StatusBadRequest, "bad_request", "disk readonly tidak bisa diubah ukurannya")
+		return
+	}
+	if detail.VM.Status == "running" || detail.VM.Status == "paused" {
+		// Jalur online: antrekan task agent (QMP block_resize); validasi
+		// shrink di sini terhadap DB, handler memvalidasi ulang vs aktual.
+		if in.SizeGB < disk.SizeGB {
+			writeError(w, http.StatusBadRequest, "bad_request",
+				fmt.Sprintf("ukuran baru harus lebih besar dari ukuran saat ini (%d GB)", disk.SizeGB))
+			return
+		}
+		if in.SizeGB == disk.SizeGB {
+			writeJSON(w, http.StatusOK, *disk)
+			return
+		}
+		params, err := json.Marshal(map[string]any{"vmid": vmid, "disk_id": diskID, "size_gb": in.SizeGB})
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "internal", "gagal menyiapkan task")
+			return
+		}
+		tk, aerr := s.enqueueTask(r.Context(), userIDFrom(r), "vm.disk.resize", params, fmt.Sprintf("vm:%d", vmid))
+		if aerr != nil {
+			writeError(w, aerr.status, aerr.code, aerr.message)
+			return
+		}
+		writeJSON(w, http.StatusAccepted, tk)
+		return
+	}
+	if detail.VM.Status != "stopped" {
+		writeError(w, http.StatusConflict, "vm_not_stopped", "VM harus berhenti untuk mengubah ukuran disk")
 		return
 	}
 	st, err := s.db.GetStorage(r.Context(), disk.StorageID)

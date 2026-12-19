@@ -805,12 +805,16 @@ func TestResizeDisk(t *testing.T) {
 		t.Fatalf("resize berkas hilang -> %d size=%d, harap 500/20", rec.Code, getSize())
 	}
 
-	// Guard running: status disetel langsung lewat store.
+	// Guard running: status disetel langsung lewat store. Resize online
+	// mengantrekan task (202) dan DB belum berubah (tidak ada worker di test).
 	if err := store.SetVMStatus(context.Background(), vmid, "running"); err != nil {
 		t.Fatal(err)
 	}
-	if rec := resize(diskID, 30); rec.Code != http.StatusConflict {
-		t.Fatalf("resize saat running -> %d, harap 409", rec.Code)
+	if rec := resize(diskID, 30); rec.Code != http.StatusAccepted {
+		t.Fatalf("resize saat running -> %d, harap 202 antrean online", rec.Code)
+	}
+	if getSize() != 20 {
+		t.Fatalf("DB berubah sebelum handler online jalan: %d", getSize())
 	}
 	if err := store.SetVMStatus(context.Background(), vmid, "stopped"); err != nil {
 		t.Fatal(err)
@@ -963,5 +967,87 @@ func TestResizeDiskRollbackOnDBFailure(t *testing.T) {
 	}
 	if after.Disks[0].SizeGB != 10 {
 		t.Fatalf("DB berubah saat gagal: %d", after.Disks[0].SizeGB)
+	}
+}
+
+func TestResizeDiskOnlineEndpoint(t *testing.T) {
+	store, err := db.Open(filepath.Join(t.TempDir(), "api.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	hash, err := auth.HashPassword("benar")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CreateUser(context.Background(), "admin", hash, "administrator"); err != nil {
+		t.Fatal(err)
+	}
+	h := NewServer(store, "http://127.0.0.1:9", nil, nil).Handler()
+	cookie := loginCookie(t, h, "admin", "benar")
+	storagePath := filepath.Join(t.TempDir(), "pool")
+	rec := doJSON(t, h, cookie, http.MethodPost, "/api/v1/storages",
+		`{"name":"local","type":"dir","path":"`+storagePath+`"}`)
+	var st db.Storage
+	if err := json.Unmarshal(rec.Body.Bytes(), &st); err != nil {
+		t.Fatal(err)
+	}
+	rec = doJSON(t, h, cookie, http.MethodPost, "/api/v1/vms",
+		`{"name":"vm-online","cores":1,"memory_mb":512,"bios":"ovmf","boot_order":"disk",`+
+			`"disks":[{"storage_id":`+itoa64(st.ID)+`,"bus":"virtio","size_gb":10,"format":"qcow2"}],`+
+			`"nics":[{"bridge":"vmbr0"}]}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create VM -> %d %s", rec.Code, rec.Body.String())
+	}
+	var detail db.VMDetail
+	if err := json.Unmarshal(rec.Body.Bytes(), &detail); err != nil {
+		t.Fatal(err)
+	}
+	vmid := detail.VM.VMID
+	diskID := detail.Disks[0].ID
+	resize := func(size int) *httptest.ResponseRecorder {
+		return doJSON(t, h, cookie, http.MethodPut,
+			"/api/v1/vms/"+itoa64(int64(vmid))+"/disks/"+itoa64(diskID),
+			`{"size_gb":`+strconv.Itoa(size)+`}`)
+	}
+	if err := store.SetVMStatus(context.Background(), vmid, "running"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Shrink saat running ditolak sebelum antrean.
+	if rec := resize(5); rec.Code != http.StatusBadRequest {
+		t.Fatalf("shrink online -> %d, harap 400", rec.Code)
+	}
+
+	// Grow saat running -> 202 + task terantre, DB belum berubah.
+	rec = resize(20)
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("grow online -> %d, harap 202 (%s)", rec.Code, rec.Body.String())
+	}
+	var tk db.Task
+	if err := json.Unmarshal(rec.Body.Bytes(), &tk); err != nil {
+		t.Fatal(err)
+	}
+	if tk.Type != "vm.disk.resize" {
+		t.Fatalf("tipe task = %q", tk.Type)
+	}
+	got, err := store.GetVM(context.Background(), vmid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Disks[0].SizeGB != 10 {
+		t.Fatalf("DB berubah sebelum handler jalan: %d", got.Disks[0].SizeGB)
+	}
+
+	// Tipe tidak boleh diantrekan lewat endpoint generik.
+	rec = doJSON(t, h, cookie, http.MethodPost, "/api/v1/tasks",
+		`{"type":"vm.disk.resize","params":{"vmid":100,"disk_id":1,"size_gb":20}}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("antre generik -> %d, harap 400", rec.Code)
+	}
+
+	// Kunci resource berisi (task resize di atas masih queued) -> resize kedua 409.
+	if rec := resize(30); rec.Code != http.StatusConflict {
+		t.Fatalf("resize kedua saat task aktif -> %d, harap 409", rec.Code)
 	}
 }
