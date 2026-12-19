@@ -110,6 +110,10 @@ curl -s localhost:8081/health   # {"component":"ogpve-agent","status":"ok"}
 Log JSON terstruktur (slog) → `tail -f /tmp/opencode/api.log` / `agent.log`. Baris startup
 agent memuat `"version"` — bukti binary yang berjalan.
 
+> **Jalan pintas (direkomendasikan):** `scripts/run-dev.sh` mengotomatiskan §5b dan §6 —
+> `start [--build]` / `stop` / `restart [--build]` / `status` / `logs`, dengan tunggu-health,
+> cek port, dan deteksi proses yang sudah jalan. Semantik identik dengan bagian ini.
+
 ## 6. Stop / restart dengan aman
 
 ```bash
@@ -118,6 +122,8 @@ pkill -TERM -f "bin/ogpve-agent"
 # tunggu_exit:
 while pgrep -f "bin/ogpve-" >/dev/null; do sleep 1; done
 ```
+
+Atau via skrip (semantik sama + laporan VM): `scripts/run-dev.sh stop` / `restart [--build]`.
 
 **Semantik VM saat restart (terverifikasi 2026-12-19):**
 - Agent **tidak membunuh VM** saat berhenti — proses QEMU tetap hidup dan di-reparent
@@ -162,6 +168,7 @@ make cve-check                 # tracker CVE resolute vs baseline (jaringan ke C
 
 | Kebutuhan | Perintah |
 |---|---|
+| Lifecycle dev | `scripts/run-dev.sh status\|start [--build]\|stop\|restart\|logs` |
 | Health API/agent | `curl -s localhost:8080/health` · `curl -s localhost:8081/health` |
 | Info node | `curl -s localhost:8081/v1/node/info` |
 | UI | `http://127.0.0.1:8080/` (login `admin`) |
