@@ -134,6 +134,7 @@ const form = reactive({
   ci_gw: '',
   ci_dns_servers: '',
   ci_dns_domain: '',
+  ci_autoinstall: false,
 })
 
 const netModeOptions = [
@@ -150,6 +151,7 @@ function resetCloudInitForm() {
   form.ci_gw = ''
   form.ci_dns_servers = ''
   form.ci_dns_domain = ''
+  form.ci_autoinstall = false
   form.packages = 'qemu-guest-agent'
 }
 
@@ -874,6 +876,7 @@ function buildCloudInit(): VMCreateInput['cloudinit'] {
     form.ci_net_mode === 'static' ||
     form.ci_dns_servers.trim() ||
     form.ci_dns_domain.trim() ||
+    form.ci_autoinstall ||
     packagesJoined
   if (!anyFilled) return undefined
   return {
@@ -884,6 +887,7 @@ function buildCloudInit(): VMCreateInput['cloudinit'] {
     nameserver: form.ci_dns_servers.trim(),
     dns_domain: form.ci_dns_domain.trim(),
     packages: packagesJoined,
+    autoinstall: form.ci_autoinstall,
   }
 }
 
@@ -1180,6 +1184,10 @@ onMounted(() => void loadAll())
               <p class="vm-form-note span-2">
                 Kata sandi disimpan di database dan disuntikkan ke cloud-init saat VM pertama boot.
               </p>
+              <n-form-item label="Autoinstall" class="span-2">
+                <n-switch v-model:value="form.ci_autoinstall" />
+                <span style="margin-left: 8px">Install dari ISO tanpa pengawasan (butuh user terisi; hanya berlaku saat boot dari ISO installer)</span>
+              </n-form-item>
               <n-form-item label="Kunci publik SSH" class="span-2">
                 <n-input
                   v-model:value="form.ci_sshkeys"

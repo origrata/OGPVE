@@ -647,6 +647,7 @@ export interface VMCreateInput {
     nameserver: string
     dns_domain?: string
     packages: string
+    autoinstall?: boolean
   }
   firewall_enabled?: boolean
 }
