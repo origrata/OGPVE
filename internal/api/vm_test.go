@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"ogpve/internal/auth"
 	"ogpve/internal/db"
 	"ogpve/internal/vmimg"
 )
@@ -722,5 +724,94 @@ func TestCreateVMAutoinstallNeedsUserHTTP(t *testing.T) {
 			`"cloudinit":{"user":"","autoinstall":true,"ipconfig":"dhcp","sshkeys":"","nameserver":"","packages":""}}`)
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "autoinstall membutuhkan user") {
 		t.Fatalf("autoinstall tanpa user -> %d %s, harap 400", rec.Code, rec.Body.String())
+	}
+}
+
+func TestResizeDisk(t *testing.T) {
+	store, err := db.Open(filepath.Join(t.TempDir(), "api.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	hash, err := auth.HashPassword("benar")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CreateUser(context.Background(), "admin", hash, "administrator"); err != nil {
+		t.Fatal(err)
+	}
+	h := NewServer(store, "http://127.0.0.1:9", nil, nil).Handler()
+	cookie := loginCookie(t, h, "admin", "benar")
+	storagePath := filepath.Join(t.TempDir(), "pool")
+	rec := doJSON(t, h, cookie, http.MethodPost, "/api/v1/storages",
+		`{"name":"local","type":"dir","path":"`+storagePath+`"}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("buat storage -> %d %s", rec.Code, rec.Body.String())
+	}
+	var st db.Storage
+	if err := json.Unmarshal(rec.Body.Bytes(), &st); err != nil {
+		t.Fatal(err)
+	}
+	rec = doJSON(t, h, cookie, http.MethodPost, "/api/v1/vms",
+		`{"name":"vm-resize","cores":1,"memory_mb":512,"bios":"seabios","boot_order":"disk",`+
+			`"disks":[{"storage_id":`+itoa64(st.ID)+`,"bus":"virtio","size_gb":10,"format":"raw"}],`+
+			`"nics":[{"bridge":"vmbr0"}]}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create VM -> %d %s", rec.Code, rec.Body.String())
+	}
+	var detail db.VMDetail
+	if err := json.Unmarshal(rec.Body.Bytes(), &detail); err != nil {
+		t.Fatal(err)
+	}
+	vmid := detail.VM.VMID
+	diskID := detail.Disks[0].ID
+	resize := func(id int64, size int) *httptest.ResponseRecorder {
+		return doJSON(t, h, cookie, http.MethodPut,
+			"/api/v1/vms/"+itoa64(int64(vmid))+"/disks/"+itoa64(id),
+			`{"size_gb":`+strconv.Itoa(size)+`}`)
+	}
+	getSize := func() int {
+		r := doJSON(t, h, cookie, http.MethodGet, "/api/v1/vms/"+itoa64(int64(vmid)), "")
+		var d db.VMDetail
+		if err := json.Unmarshal(r.Body.Bytes(), &d); err != nil {
+			t.Fatal(err)
+		}
+		return d.Disks[0].SizeGB
+	}
+
+	if rec := resize(diskID, 20); rec.Code != http.StatusOK {
+		t.Fatalf("resize 10->20 -> %d %s", rec.Code, rec.Body.String())
+	}
+	diskPath := filepath.Join(storagePath, "images", strconv.Itoa(vmid), "disk-virtio0.raw")
+	if info, err := os.Stat(diskPath); err != nil || info.Size() != int64(20)<<30 {
+		t.Fatalf("berkas fisik setelah resize: err=%v size=%v", err, info.Size())
+	}
+	if rec := resize(diskID, 5); rec.Code != http.StatusBadRequest || getSize() != 20 {
+		t.Fatalf("shrink harus 400 dan ukuran tetap 20 (code=%d size=%d)", rec.Code, getSize())
+	}
+	if rec := resize(diskID, 20); rec.Code != http.StatusOK {
+		t.Fatalf("resize ukuran sama harus 200 no-op: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := resize(9999, 30); rec.Code != http.StatusNotFound {
+		t.Fatalf("disk hantu -> %d, harap 404", rec.Code)
+	}
+
+	// Berkas fisik hilang -> 500, DB tidak berubah.
+	if err := os.Remove(diskPath); err != nil {
+		t.Fatal(err)
+	}
+	if rec := resize(diskID, 30); rec.Code != http.StatusInternalServerError || getSize() != 20 {
+		t.Fatalf("resize berkas hilang -> %d size=%d, harap 500/20", rec.Code, getSize())
+	}
+
+	// Guard running: status disetel langsung lewat store.
+	if err := store.SetVMStatus(context.Background(), vmid, "running"); err != nil {
+		t.Fatal(err)
+	}
+	if rec := resize(diskID, 30); rec.Code != http.StatusConflict {
+		t.Fatalf("resize saat running -> %d, harap 409", rec.Code)
+	}
+	if err := store.SetVMStatus(context.Background(), vmid, "stopped"); err != nil {
+		t.Fatal(err)
 	}
 }

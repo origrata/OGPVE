@@ -447,6 +447,36 @@ func (s *Store) DeleteDisk(ctx context.Context, vmid int, diskID int64) (VMDisk,
 	return *target, nil
 }
 
+// UpdateDiskSize memperbarui size_gb satu disk dan mengembalikan baris terbarui.
+func (s *Store) UpdateDiskSize(ctx context.Context, vmid int, diskID int64, sizeGB int) (VMDisk, error) {
+	detail, err := s.GetVM(ctx, vmid)
+	if err != nil {
+		return VMDisk{}, err
+	}
+	found := false
+	for _, d := range detail.Disks {
+		if d.ID == diskID {
+			found = true
+		}
+	}
+	if !found {
+		return VMDisk{}, ErrNotFound
+	}
+	if _, err := s.DB.ExecContext(ctx, `UPDATE vm_disks SET size_gb = ? WHERE id = ?`, sizeGB, diskID); err != nil {
+		return VMDisk{}, err
+	}
+	updated, err := s.GetVM(ctx, vmid)
+	if err != nil {
+		return VMDisk{}, err
+	}
+	for _, d := range updated.Disks {
+		if d.ID == diskID {
+			return d, nil
+		}
+	}
+	return VMDisk{}, ErrNotFound
+}
+
 // SetVMNodeID mencatat node pemilik VM (mis. agent mencap VM legacy saat start).
 func (s *Store) SetVMNodeID(ctx context.Context, vmid int, nodeID string) error {
 	_, err := s.DB.ExecContext(ctx,

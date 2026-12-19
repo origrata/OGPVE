@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -333,6 +334,82 @@ func (s *Server) handleAddDisk(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, disk)
+}
+
+// handleResizeDisk: PUT /api/v1/vms/{vmid}/disks/{diskId} {size_gb}
+// Memperbesar ukuran virtual disk (grow-only); VM harus berhenti dan disk
+// bukan CD-ROM. Berkas fisik di-resize lebih dulu, DB menyusul.
+func (s *Server) handleResizeDisk(w http.ResponseWriter, r *http.Request) {
+	vmid, ok := parseVMID(w, r)
+	if !ok {
+		return
+	}
+	diskID, ok := parsePathInt64(w, r, "diskId")
+	if !ok {
+		return
+	}
+	detail, ok := s.vmOr404(w, r, vmid)
+	if !ok {
+		return
+	}
+	var disk *db.VMDisk
+	for i := range detail.Disks {
+		if detail.Disks[i].ID == diskID {
+			disk = &detail.Disks[i]
+		}
+	}
+	if disk == nil {
+		writeError(w, http.StatusNotFound, "disk_not_found", "disk tidak ada")
+		return
+	}
+	var in struct {
+		SizeGB int `json:"size_gb"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&in); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "body JSON tidak valid")
+		return
+	}
+	if in.SizeGB < 1 || in.SizeGB > 4096 {
+		writeError(w, http.StatusBadRequest, "bad_request", "ukuran disk harus 1..4096 GB")
+		return
+	}
+	if detail.VM.Status != "stopped" {
+		writeError(w, http.StatusConflict, "vm_not_stopped", "VM harus berhenti untuk mengubah ukuran disk")
+		return
+	}
+	if disk.Readonly {
+		writeError(w, http.StatusBadRequest, "bad_request", "disk readonly tidak bisa diubah ukurannya")
+		return
+	}
+	if in.SizeGB < disk.SizeGB {
+		writeError(w, http.StatusBadRequest, "bad_request",
+			fmt.Sprintf("ukuran baru harus lebih besar dari ukuran saat ini (%d GB)", disk.SizeGB))
+		return
+	}
+	if in.SizeGB == disk.SizeGB {
+		writeJSON(w, http.StatusOK, *disk)
+		return
+	}
+	st, err := s.db.GetStorage(r.Context(), disk.StorageID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "storage disk tidak ditemukan")
+		return
+	}
+	path := diskPathFor(st.Path, vmid, disk.Filename)
+	if err := vmimg.Resize(path, disk.Format, in.SizeGB); err != nil {
+		writeError(w, http.StatusInternalServerError, "disk_resize_failed", "gagal mengubah ukuran berkas disk: "+err.Error())
+		return
+	}
+	updated, err := s.db.UpdateDiskSize(r.Context(), vmid, diskID, in.SizeGB)
+	if err != nil {
+		s.logger.Error("update ukuran disk di DB gagal, coba rollback berkas", "error", err, "vmid", vmid, "disk_id", diskID)
+		if rbErr := vmimg.Resize(path, disk.Format, disk.SizeGB); rbErr != nil {
+			s.logger.Warn("rollback ukuran berkas disk gagal", "error", rbErr, "path", path)
+		}
+		writeError(w, http.StatusInternalServerError, "internal", "gagal memperbarui ukuran disk")
+		return
+	}
+	writeJSON(w, http.StatusOK, updated)
 }
 
 // handleDeleteDisk: DELETE /api/v1/vms/{vmid}/disks/{diskId}
