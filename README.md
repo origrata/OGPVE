@@ -61,6 +61,10 @@ Konfigurasi lewat flag CLI atau env `OGPVE_API_LISTEN`, `OGPVE_DB_PATH`,
 `OGPVE_AGENT_URL`, `OGPVE_AGENT_LISTEN`, `OGPVE_CVE_SCOPE`, `OGPVE_DISK_PATH`
 (lihat `internal/config`).
 
+> Runbook khusus host dev ini — state aktual, prosedur start/stop/restart aman terhadap VM
+> yang berjalan, dan jebakan yang sudah terverifikasi:
+> [`docs/run-manual-host-dev.md`](docs/run-manual-host-dev.md).
+
 ### Install di node (Ubuntu 26.04)
 
 Untuk node **Ubuntu Server 26.04 LTS (x86_64) fresh** — tanpa Go/Node/repo di target:
