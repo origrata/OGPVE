@@ -1,7 +1,7 @@
 # Desain: Installer satu-baris dari GitHub Releases
 
 **Tanggal:** 2026-12-19
-**Status:** draf untuk approval
+**Status:** draf untuk approval (sudah memasukkan hasil builder check + jawaban owner)
 **Spec terkait:** hasil audit dependensi fresh Ubuntu 26.04 cloud image (ringkasan di bagian Constraints)
 
 ## Intent & Why
@@ -23,7 +23,7 @@ toolchain apa pun di target. Pola URL meniru praktik installer produk lain (curl
 
 ## Goals
 
-1. Push tag `v*` ke repo OGPVE → workflowCI build + publish GitHub Release berisi:
+1. Push tag `v*` ke repo OGPVE → workflow CI build + publish GitHub Release berisi:
    `install.sh`, `sha256sums.txt`, `ogpve-api-linux-amd64`, `ogpve-agent-linux-amd64`,
    `ogpve-api.service`, `ogpve-agent.service`, `ogpve-packages.txt`.
 2. `install.sh` self-contained (aman di bawah `curl | bash`): unduh aset dari rilis yang
@@ -53,18 +53,24 @@ toolchain apa pun di target. Pola URL meniru praktik installer produk lain (curl
    memakai `bin/` lokal + unit + `ogpve-packages.txt` lokal bila ada; kalau tidak, unduh
    dari rilis. Satu skrip, dua mode, tanpa duplikasi sumber.
 10. Dokumentasi: README + `deploy/README.md` memuat satu-baris install, pin versi,
-    uninstall, dan `--with-docker`.
+    uninstall, `--with-docker`, dan **kebijakan secret**: alur install utama tidak butuh
+    secret di baris — API membuat password admin acak (dicetak sekali di journal, ganti
+    dari UI); bentuk `sudo OGPVE_ADMIN_PASSWORD='...' bash` didokumentasikan dengan
+    peringatan eksplisit soal paparan argv/`ps`/history shell. Tidak ada flag
+    `--admin-password` (keputusan owner, 2026-12-19).
 
 ## Non-Goals
 
-- Aset arm64 (target resmi x86_64 — README; installer memberi error jelas di arsitektur
-  lain). Kandidat menyusul.
+- Aset arm64 (target resmi x86_64 — README; jalur unduhan rilis menolak arsitektur lain
+  dengan error jelas). Kandidat menyusul.
 - Signing kriptografis biner/installer (minisign/cosign) — v1 memakai SHA-256 + TLS.
 - Docker CE dari repo docker.com (v1 pakai `docker.io` arsip Ubuntu).
 - Distro selain Ubuntu 26.04 (error jelas kecuali `--force-os`).
 - Menghapus data/storage saat uninstall (perilaku existing: data tetap).
 - Wrapper cloud-init/user-data untuk install otomatis massal (bisa dibungkus di atas
-  skrip yang sama nanti; bukan bagian v1).
+  `install.sh` yang sama nanti; bukan bagian v1).
+- Rollback otomatis bila upgrade gagal (v1: peringatan + arah ke journal; data tidak
+  disentuh — semantik existing).
 
 ## Anti-Goals
 
@@ -74,11 +80,22 @@ toolchain apa pun di target. Pola URL meniru praktik installer produk lain (curl
 
 ## Constraints
 
+- Repo `origrata/OGPVE` **publik** (owner konfirmasi 2026-12-19) — premis curl|bash
+  anonymous berlaku; GitHub melayani 404 ke rilis repo privat tanpa autentikasi. Verifikasi
+  ulang visibilitas sekali sebelum tag pertama.
 - Target: Ubuntu Server 26.04 LTS (resolute) x86_64 cloud image, KVM aktif di firmware
   (atau nested virt bila host itu VM). Cloud image asumsi punya `curl`, `sudo`, `bash`.
-- Nama paket sudah terverifikasi ada di arsip resolute (`scripts/cve/ogpve-packages.txt`
-  divalidasi CI terhadap feed OVAL; laporan baseline 2026-12-16).
-- Rilis di repo yang sama (OGPVE) → `GITHUB_TOKEN` workflow cukup, tanpa PAT lintas repo.
+- Nama paket terverifikasi terhadap arsip resolute:
+  - 27 paket `deploy/install.sh` existing — lewat `scripts/cve/ogpve-packages.txt` yang
+    divalidasi CI terhadap feed OVAL + laporan baseline 2026-12-16.
+  - `docker.io` ✅ resolute 29.1.3-0ubuntu4.1 (amd64, universe) — dicek 2026-12-19 di
+    packages.ubuntu.com.
+  - `ubuntu-advantage-tools` ✅ resolute 37.2ubuntu0.1 (paket transisi → `ubuntu-pro-client`)
+    — dicek 2026-12-19. ⚠️ Biner `ubuntu-security-status` masih ships atau tidak perlu
+    dikonfirmasi di host/runner 26.04 nyata; bila hilang, sesuaikan pesan akhir installer
+    (daftar paket tidak berubah).
+- Rilis di repo yang sama (OGPVE) → `GITHUB_TOKEN` workflow cukup untuk publish, tanpa PAT
+  lintas repo; workflow butuh permission `contents: write`.
 - Binary: `CGO_ENABLED=0` (SQLite modernc pure-Go) → statis, tanpa syarat libc.
 - Unit systemd agent harus tetap: `NoNewPrivileges=false` (qemu-bridge-helper setuid),
   `AmbientCapabilities=CAP_NET_ADMIN`, `RuntimeDirectory=ogpve/qemu`.
@@ -91,7 +108,7 @@ toolchain apa pun di target. Pola URL meniru praktik installer produk lain (curl
 1. **Aset rilis di repo OGPVE, pemicu tag (dipilih).** URL persis pola yang diminta
    (`github.com/origrata/OGPVE/releases/latest/download/...`), tanpa repo/token ekstra,
    versi biner+installer terikat satu tag (tidak mungkin beda versi). `GITHUB_TOKEN`
-   cukup untuk publish.
+   cukup untuk publish. Repo publik → konsumsi anonymous.
 2. **Repo rilis terpisah** (pola `*-releases` seperti contoh awal owner): butuh token
    lintas repo (PAT/fine-grained/App) dan langkah sinkron versi tambahan. Ditolak karena
    kompleksitas tanpa manfaat — contoh nama tadi hanya contoh pola.
@@ -106,8 +123,10 @@ toolchain apa pun di target. Pola URL meniru praktik installer produk lain (curl
 
 - Pemicu: `push: tags: "v*"` **dan** `workflow_dispatch` (mode uji: build artefak +
   `actions/upload-artifact` saja, tanpa publish — menguji pipeline sebelum tag pertama).
-- Gerbang: `gofmt`, `go vet`, `go test ./...`, build UI (`npm ci && npm run build`,
-  Node 24) — tag hanya rilis bila semua hijau.
+- Gerbang mencerminkan `build.yml` (tag rilis harus punya jaminan yang sama dengan PR):
+  `gofmt`, `go vet`, apt `qemu-utils` (dibutuhkan test probe upload), `go test ./...`,
+  Node 24 + `npm ci` + `npm audit --audit-level=moderate` + `npm run build` (UI ter-embed),
+  selftest pelacak CVE. Tag hanya rilis bila semua hijau.
 - Build: `GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -ldflags "-X main.version=<tag>"`
   untuk `./cmd/ogpve-api` dan `./cmd/ogpve-agent`.
 - Aset di-upload ke GitHub Release (mekanisme: pilihan builder — `softprops/action-gh-release`,
@@ -129,7 +148,12 @@ toolchain apa pun di target. Pola URL meniru praktik installer produk lain (curl
   `.../releases/latest/download/<aset>`.
 - **Unduh + verifikasi:** semua aset ke direktori kerja temp; `sha256sums.txt` diunduh
   bersama; verifikasi `sha256sum -c`; gagal/mismatch → `die` jelas.
-- **Cek arsitektur:** `uname -m` ≠ `x86_64` → `die` ("aset amd64 saja; arm64 belum tersedia").
+- **`--dry-run` melewati unduhan** (cetak aset yang akan diunduh/dipasang) — smoke logika
+  CI per-PR bisa jalan sebelum rilis pertama ada.
+- **Cek arsitektur:** hanya berlaku bila aset rilis akan dipakai (jalur unduhan):
+  `uname -m` ≠ `x86_64` → `die` ("aset amd64 saja; arm64 belum tersedia"). Mode repo dengan
+  `bin/` lokal (build native) TIDAK digate — alur dev arm64 tetap jalan (keputusan dari
+  builder check; sebelumnya skrip sama sekali tanpa gate dan build native di arm64 valid).
 - **Logika existing dipertahankan apa adanya** (audit membuktikan benar): cek OS/root,
   uninstall, daftar paket (+`openssl`, +`ubuntu-advantage-tools`), user `ogpve` + grup kvm,
   subuid/subgid + `lxc-usernet` + `~/.config/lxc/default.conf`, direktori
@@ -140,6 +164,8 @@ toolchain apa pun di target. Pola URL meniru praktik installer produk lain (curl
   `kvm-ok` bila ada.
 - **Upgrade safety:** bila service sudah ada/terpasang → `systemctl stop` kedua service
   sebelum memasang biner baru (hindari ETXTBSY + restart bersih), lalu start seperti biasa.
+  Upgrade gagal (health check merah setelah start) → peringatan + arah ke journal, tanpa
+  rollback otomatis di v1 (semantik existing; data tidak disentuh).
 - **`--with-docker`:** `apt-get install docker.io` → `systemctl enable --now docker` →
   `usermod -aG docker ogpve` → `systemctl restart ogpve-agent` → verifikasi
   `runuser -u ogpve -- docker version` (gagal → peringatan jujur, instalasi tetap sukses
@@ -147,6 +173,10 @@ toolchain apa pun di target. Pola URL meniru praktik installer produk lain (curl
   `OGPVE_DOCKER_SOCKET` tidak perlu diset (default `/var/run/docker.sock` — `dockdrv`).
 - **Prompt:** semua `read` dari `/dev/tty`; tanpa tty dan tanpa `--yes`/`OGPVE_CONFIRM_BRIDGE=1`
   → konfirmasi bridge dilewati dengan peringatan (semantik existing).
+- **Secret (keputusan owner):** alur terdokumentasi utama = satu-baris polos (password acak
+  → journal → ganti dari UI). Operator yang ingin menyetel password di muka memakai bentuk
+  `curl ... | sudo OGPVE_ADMIN_PASSWORD='...' bash`; dokumentasi WAJIB memuat peringatan
+  bahwa nilai terlihat di argv/`ps`/history shell. Tidak ada mekanisme secret baru di skrip.
 - **Versi:** log versi yang dipasang (`<tag>` bila ter-pin, atau "latest" + hasil resolusi);
   setelah start, catat keluaran `ogpve-api -version`/`ogpve-agent -version` ke log instalasi.
 
@@ -159,11 +189,13 @@ toolchain apa pun di target. Pola URL meniru praktik installer produk lain (curl
 
 - **CI (murah, tiap PR):** `bash -n` + shellcheck `deploy/install.sh` (sudah ada pola di
   `build.yml`) + `./deploy/install.sh --dry-run --force-os` di runner `ubuntu-26.04`
-  (smoke logika tanpa mengubah sistem — dry-run sudah ada di skrip).
+  (smoke logika tanpa mengubah sistem dan tanpa unduhan) + konfirmasi biner
+  `ubuntu-security-status` ada di 26.04 (bila tidak, sesuaikan pesan akhir installer).
 - **E2E live (standar repo — "Teruji live"):** setelah workflow rilis teruji via
   `workflow_dispatch`, buat tag rilis pertama, lalu di host dev (KVM tersedia):
   1. unduh cloud image Ubuntu 26.04 fresh → boot QEMU/UEFI dengan user-data cloud-init;
-  2. jalankan **persis satu baris curl yang dipublikasikan** di dalam guest;
+  2. jalankan **persis satu baris curl yang dipublikasikan** di dalam guest (anonymous —
+     repo publik, terverifikasi);
   3. assert: `systemctl is-active` kedua service, `/health` 200, UI/login admin bisa,
      node terdaftar, laporan KVM jujur (bila nested virt tidak tersedia, agent tetap jalan
      dengan KVM unavailable — nyatakan keterbatasan, jangan klaim boot VM guest);
@@ -176,9 +208,23 @@ toolchain apa pun di target. Pola URL meniru praktik installer produk lain (curl
 
 - `README.md`: bagian "Menjalankan di mesin dev" ditambah jalur node satu-baris.
 - `deploy/README.md`: satu-baris install + varisi (`--with-docker`, pin versi,
-  `bash -s -- --uninstall`), catatan Docker manual sebagai alternatif, pertahankan
-  bagian bridge & manual-existing.
+  `bash -s -- --uninstall`), kebijakan secret + peringatan argv, catatan Docker manual
+  sebagai alternatif, pertahankan bagian bridge & manual-existing.
 - Spec ini di-commit oleh path.
+
+## Keputusan dari builder check (2026-12-19)
+
+- **Jawaban owner:** repo publik (premis anonymous berlaku); tidak ada secret di baris
+  install (alur password acak utama; bentuk `sudo VAR=...` + peringatan).
+- **Keputusan builder-side (bisa dikoreksi owner saat membaca):**
+  1. Gate arsitektur hanya di jalur unduhan; mode repo + `bin/` lokal bebas arsitektur.
+  2. Gerbang rilis mencerminkan `build.yml` penuh (qemu-utils, npm audit, CVE selftest) +
+     `contents: write`.
+  3. `--dry-run` melewati unduhan (smoke CI per-PR tanpa rilis pertama).
+  4. Upgrade gagal → peringatan tanpa rollback (semantik existing).
+  5. Resolusi "latest tag" (redirect vs API) = mekanisme builder.
+- **Verifikasi paket yang sudah dilakukan:** `docker.io` dan `ubuntu-advantage-tools` ada
+  di resolute; `ubuntu-security-status` → item verifikasi CI/E2E.
 
 ## Yang tersisa untuk builder
 
