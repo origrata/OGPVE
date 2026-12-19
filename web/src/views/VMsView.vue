@@ -89,6 +89,8 @@ function openResizeDisk(d: VMDisk) {
   resizeDiskId.value = d.id
   resizeCurrent.value = d.size_gb
   resizeSize.value = d.size_gb
+  resizeTask.value = null
+  stopResizePolling()
   showResizeModal.value = true
 }
 

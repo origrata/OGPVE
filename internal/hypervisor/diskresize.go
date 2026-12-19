@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strconv"
+	"time"
 
 	"ogpve/internal/db"
 	"ogpve/internal/task"
@@ -61,7 +62,7 @@ type qblockEntry struct {
 func (m *Manager) handleDiskResize(tc *task.Context) error {
 	ctx := tc.Ctx()
 	var p diskResizeParams
-	if err := json.Unmarshal([]byte(tc.Task().ParamsJSON), &p); err != nil || p.VMID <= 0 || p.DiskID <= 0 || p.SizeGB <= 0 {
+	if err := json.Unmarshal([]byte(tc.Task().ParamsJSON), &p); err != nil || p.VMID <= 0 || p.DiskID <= 0 || p.SizeGB <= 0 || p.SizeGB > 4096 {
 		return fmt.Errorf("params resize tidak valid")
 	}
 	detail, err := m.Store.GetVM(ctx, p.VMID)
@@ -94,8 +95,13 @@ func (m *Manager) handleDiskResize(tc *task.Context) error {
 		return fmt.Errorf("tidak terhubung ke QMP VM %d: %w", p.VMID, err)
 	}
 	defer client.Close()
+	// Operasi QMP di handler ini cepat dan merupakan titik commit: sengaja
+	// memakai context tanpa cancel agar pembatalan task di tengah resize
+	// tidak meninggalkan berkas ter-resize dengan DB lama (drift).
 	execFn := func(command string, args map[string]any) (json.RawMessage, error) {
-		return client.Execute(ctx, command, args)
+		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
+		return client.Execute(cctx, command, args)
 	}
 
 	tc.Progress(10)
@@ -140,7 +146,9 @@ func (m *Manager) handleDiskResize(tc *task.Context) error {
 				tc.Log("ukuran disk diselaraskan ke aktual %dG (DB sebelumnya %dG)", actualGB, currentGB)
 				currentGB = actualGB
 			} else {
-				tc.Log("penyelarasan ukuran disk gagal: %v", err)
+				// Tanpa penyelarasan, cek shrink berikutnya memakai nilai basi
+				// dan dapat men-shrink disk yang sedang dipakai. Batalkan.
+				return fmt.Errorf("penyelarasan ukuran disk ke aktual %dG gagal: %w", actualGB, err)
 			}
 		}
 	}
@@ -155,11 +163,32 @@ func (m *Manager) handleDiskResize(tc *task.Context) error {
 	tc.Log("resize online disk %s (device %s) ke %dG", disk.Filename, device, p.SizeGB)
 	err = applyOnlineResize(ctx, execFn, device, int64(p.SizeGB)<<30, currentGB,
 		func(expectedOldGB, newGB int) error {
-			_, e := m.Store.UpdateDiskSize(ctx, p.VMID, p.DiskID, expectedOldGB, newGB)
+			// Titik commit sesudah QMP sukses: jangan mati oleh cancel task.
+			_, e := m.Store.UpdateDiskSize(context.WithoutCancel(ctx), p.VMID, p.DiskID, expectedOldGB, newGB)
 			return e
 		})
 	if err != nil {
 		return err
+	}
+	// Verifikasi pasca-resize: ukuran aktual QEMU harus sama dengan target;
+	// bila meleset, selaraskan DB ke aktual dan laporkan sebagai error.
+	if raw2, qerr := execFn("query-block", nil); qerr == nil {
+		var blocks2 []qblockEntry
+		if json.Unmarshal(raw2, &blocks2) == nil {
+			for _, b := range blocks2 {
+				if b.Device == device && b.Inserted != nil && b.Inserted.Image != nil {
+					gotGB := int((b.Inserted.Image.VirtualSize + (1<<30 - 1)) >> 30)
+					if gotGB != p.SizeGB {
+						if _, herr := m.Store.UpdateDiskSize(context.WithoutCancel(ctx), p.VMID, p.DiskID, p.SizeGB, gotGB); herr != nil {
+							tc.Log("penyelarasan pasca-resize gagal: %v", herr)
+						}
+						return fmt.Errorf("ukuran aktual QEMU %dG tidak sama dengan target %dG; DB diselaraskan ke aktual", gotGB, p.SizeGB)
+					}
+				}
+			}
+		}
+	} else {
+		tc.Log("verifikasi query-block pasca-resize gagal (diabaikan): %v", qerr)
 	}
 	tc.Progress(100)
 	tc.Log("resize online selesai: disk %s sekarang %dG", disk.Filename, p.SizeGB)
