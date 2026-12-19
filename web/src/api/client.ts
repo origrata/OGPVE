@@ -155,6 +155,11 @@ export const api = {
     ),
   deleteContent: (storageId: number, fileId: number) =>
     request<{ status: string }>(`/api/v1/storages/${storageId}/content/${fileId}`, { method: 'DELETE' }),
+  importFromURL: (storageId: number, url: string, filename: string) =>
+    request<Task>(`/api/v1/storages/${storageId}/import-url`, {
+      method: 'POST',
+      body: JSON.stringify({ url, filename }),
+    }),
   listVMs: () => request<{ vms: VM[] }>('/api/v1/vms'),
   getVM: (vmid: number) => request<VMDetail>(`/api/v1/vms/${vmid}`),
   createVM: (input: VMCreateInput) =>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { h, onMounted, reactive, ref } from 'vue'
+import { h, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import {
   NAlert,
   NButton,
@@ -18,7 +18,7 @@ import {
   type DataTableColumns,
 } from 'naive-ui'
 import AppLayout from '../layouts/AppLayout.vue'
-import { api, uploadContent, type Storage, type StorageFile } from '../api/client'
+import { api, uploadContent, type Storage, type StorageFile, type Task } from '../api/client'
 
 const dialog = useDialog()
 const message = useMessage()
@@ -187,6 +187,86 @@ function cancelUpload() {
   uploadController?.abort()
 }
 
+// Impor dari URL: antrean task storage.import-url, progres dipantau di sini.
+const importUrl = ref('')
+const importName = ref('')
+const importNameTouched = ref(false)
+const importTask = ref<Task | null>(null)
+let importTimer: ReturnType<typeof setInterval> | null = null
+let importStorageId: number | null = null
+
+function onImportURLInput() {
+  if (importNameTouched.value) return
+  try {
+    const u = new URL(importUrl.value.trim())
+    importName.value = u.pathname.split('/').filter(Boolean).pop() ?? ''
+  } catch {
+    // URL belum lengkap; nama berkas menyusul saat URL valid.
+  }
+}
+
+function stopImportPolling() {
+  if (importTimer) {
+    clearInterval(importTimer)
+    importTimer = null
+  }
+}
+
+function startImportPolling(taskId: string) {
+  stopImportPolling()
+  importTimer = setInterval(async () => {
+    try {
+      const t = await api.getTask(taskId)
+      importTask.value = t
+      if (t.status === 'success') {
+        stopImportPolling()
+        message.success(`Image ${importName.value} terimpor`)
+        importUrl.value = ''
+        importName.value = ''
+        importNameTouched.value = false
+        importTask.value = null
+        if (importStorageId != null) await loadFiles(importStorageId)
+      } else if (t.status === 'error') {
+        stopImportPolling()
+        message.error(t.error || 'Import gagal')
+        importTask.value = null
+      } else if (t.status === 'cancelled') {
+        stopImportPolling()
+        message.warning('Import dibatalkan')
+        importTask.value = null
+      }
+    } catch {
+      // Polling sesaat gagal (mis. jaringan); coba lagi pada interval berikutnya.
+    }
+  }, 2000)
+}
+
+async function submitImportURL() {
+  if (selectedId.value == null || !importUrl.value.trim() || !importName.value.trim()) return
+  error.value = ''
+  try {
+    const t = await api.importFromURL(selectedId.value, importUrl.value.trim(), importName.value.trim())
+    importStorageId = selectedId.value
+    importTask.value = t
+    message.success('Import dimulai — progres tampil di sini dan halaman Tasks')
+    startImportPolling(t.id)
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : 'Import gagal dimulai'
+    message.error(error.value)
+  }
+}
+
+async function cancelImportURL() {
+  if (!importTask.value) return
+  try {
+    await api.cancelTask(importTask.value.id)
+  } catch {
+    // Status akhir tetap terbaca lewat polling.
+  }
+}
+
+onBeforeUnmount(stopImportPolling)
+
 function confirmDeleteFile(row: StorageFile) {
   dialog.warning({
     title: 'Hapus berkas',
@@ -281,6 +361,39 @@ onMounted(() => void loadStorages())
           <n-button size="small" @click="() => selectedId != null && loadFiles(selectedId)">Muat ulang</n-button>
         </n-space>
       </template>
+      <n-form inline style="margin-bottom: 12px" @submit.prevent="submitImportURL">
+        <n-form-item label="URL cloud image">
+          <n-input
+            v-model:value="importUrl"
+            placeholder="https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img"
+            style="width: 420px"
+            @input="onImportURLInput"
+          />
+        </n-form-item>
+        <n-form-item label="Nama berkas">
+          <n-input
+            v-model:value="importName"
+            placeholder="noble-server-cloudimg-amd64.img"
+            style="width: 260px"
+            @input="importNameTouched = true"
+          />
+        </n-form-item>
+        <n-button
+          type="primary"
+          attr-type="submit"
+          size="small"
+          :disabled="!importUrl.trim() || !importName.trim() || importTask != null"
+        >
+          Impor dari URL
+        </n-button>
+      </n-form>
+      <div v-if="importTask" class="upload-progress" role="status" aria-live="polite">
+        <div class="upload-progress-head">
+          <span class="mono upload-progress-label">Mengimpor dari URL… {{ importTask.progress_pct }}%</span>
+          <n-button size="tiny" type="error" @click="cancelImportURL">Batalkan</n-button>
+        </div>
+        <n-progress :percentage="importTask.progress_pct" :height="10" />
+      </div>
       <div v-if="uploading" class="upload-progress" role="status" aria-live="polite">
         <div class="upload-progress-head">
           <span class="mono upload-progress-label">Mengunggah {{ uploadName }} ({{ uploadPct }}%)</span>
