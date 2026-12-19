@@ -585,4 +585,61 @@ func TestDeleteContentISOInUse(t *testing.T) {
 	}
 }
 
+func TestImportFromURLValidation(t *testing.T) {
+	requireQemuImg(t)
+	h := testServer(t, "http://127.0.0.1:9")
+	cookie := loginCookie(t, h, "admin", "benar")
+	storagePath := filepath.Join(t.TempDir(), "pool")
+	rec := doJSON(t, h, cookie, http.MethodPost, "/api/v1/storages",
+		`{"name":"local","type":"dir","path":"`+storagePath+`"}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("buat storage -> %d %s", rec.Code, rec.Body.String())
+	}
+	var st db.Storage
+	if err := json.Unmarshal(rec.Body.Bytes(), &st); err != nil {
+		t.Fatal(err)
+	}
+	post := func(storageID int64, body string) *httptest.ResponseRecorder {
+		return doJSON(t, h, cookie, http.MethodPost,
+			"/api/v1/storages/"+itoa64(storageID)+"/import-url", body)
+	}
+	if rec := post(st.ID, `{"url":"http://example.com/x.qcow2"}`); rec.Code != http.StatusBadRequest {
+		t.Fatalf("skema http -> %d, harap 400", rec.Code)
+	}
+	if rec := post(st.ID, `{"url":"https://example.com/x.qcow2","filename":"../jahat.qcow2"}`); rec.Code != http.StatusBadRequest {
+		t.Fatalf("nama berkas jahat -> %d, harap 400", rec.Code)
+	}
+	if rec := post(st.ID, `{"url":"https://example.com/"}`); rec.Code != http.StatusBadRequest {
+		t.Fatalf("tanpa basename -> %d, harap 400", rec.Code)
+	}
+	if rec := post(9999, `{"url":"https://example.com/x.qcow2"}`); rec.Code != http.StatusNotFound {
+		t.Fatalf("storage hantu -> %d, harap 404", rec.Code)
+	}
+
+	masterPath := filepath.Join(t.TempDir(), "dup.qcow2")
+	if err := vmimg.Create(masterPath, "qcow2", 1); err != nil {
+		t.Fatal(err)
+	}
+	masterBytes, err := os.ReadFile(masterPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	uploadImportFile(t, h, cookie, st.ID, "dup.qcow2", masterBytes)
+	if rec := post(st.ID, `{"url":"https://example.com/dup.qcow2"}`); rec.Code != http.StatusConflict {
+		t.Fatalf("nama bentrok -> %d, harap 409", rec.Code)
+	}
+
+	rec = post(st.ID, `{"url":"https://example.com/baru.qcow2"}`)
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("import valid -> %d, harap 202 (%s)", rec.Code, rec.Body.String())
+	}
+	var task db.Task
+	if err := json.Unmarshal(rec.Body.Bytes(), &task); err != nil {
+		t.Fatal(err)
+	}
+	if task.Type != "storage.import-url" {
+		t.Fatalf("tipe task = %q", task.Type)
+	}
+}
+
 func itoa64(v int64) string { return strconv.FormatInt(v, 10) }

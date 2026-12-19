@@ -99,6 +99,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/storages/{id}", s.requirePrivilege(authz.PrivDatastoreAudit, s.handleGetStorage))
 	mux.HandleFunc("DELETE /api/v1/storages/{id}", s.requirePrivilege(authz.PrivDatastoreAllocate, s.handleDeleteStorage))
 	mux.HandleFunc("POST /api/v1/storages/{id}/upload", s.requirePrivilege(authz.PrivDatastoreAllocate, s.handleUploadContent))
+	mux.HandleFunc("POST /api/v1/storages/{id}/import-url", s.requirePrivilege(authz.PrivDatastoreAllocate, s.handleImportURL))
 	mux.HandleFunc("PUT /api/v1/storages/{id}/upload", s.requirePrivilege(authz.PrivDatastoreAllocate, s.handleUploadContent))
 	mux.HandleFunc("GET /api/v1/storages/{id}/content", s.requirePrivilege(authz.PrivDatastoreAudit, s.handleListContent))
 	mux.HandleFunc("DELETE /api/v1/storages/{id}/content/{fileId}", s.requirePrivilege(authz.PrivDatastoreAllocate, s.handleDeleteContent))

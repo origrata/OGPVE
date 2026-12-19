@@ -45,6 +45,7 @@ var allowedTaskTypes = map[string]bool{
 	"ct.snapshot.rollback":   true,
 	"ct.snapshot.delete":     true,
 	"ct.clone":               true,
+	"storage.import-url":     true,
 }
 
 const inventoryResourceKey = "node:local:inventory"
@@ -138,6 +139,8 @@ func privilegeForTaskType(taskType string) authz.Privilege {
 		return authz.PrivVMClone
 	case "ct.snapshot.create", "ct.snapshot.delete":
 		return authz.PrivVMSnapshot
+	case "storage.import-url":
+		return authz.PrivDatastoreAllocate
 	case "ct.snapshot.rollback":
 		return authz.PrivVMSnapshotRollback
 	default: // vm.start/stop/shutdown/reset/suspend/resume, ct.start/stop/...

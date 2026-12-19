@@ -9,8 +9,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	urlpkg "net/url"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -161,6 +163,94 @@ func kindDir(kind string) string {
 		return "import"
 	}
 	return "iso"
+}
+
+// validateHTTPSImportURL adalah sisi API dari validasi URL import (versi
+// dialer berjalan di agent, lihat internal/hypervisor): hanya https,
+// host ada, tanpa userinfo.
+func validateHTTPSImportURL(raw string) (*urlpkg.URL, error) {
+	u, err := urlpkg.Parse(raw)
+	if err != nil {
+		return nil, fmt.Errorf("URL tidak valid: %w", err)
+	}
+	if u.Scheme != "https" {
+		return nil, errors.New("hanya URL https yang diizinkan")
+	}
+	if u.User != nil {
+		return nil, errors.New("URL dengan userinfo ditolak")
+	}
+	if u.Hostname() == "" {
+		return nil, errors.New("URL tanpa host")
+	}
+	return u, nil
+}
+
+type importURLParams struct {
+	StorageID int64  `json:"storage_id"`
+	URL       string `json:"url"`
+	Filename  string `json:"filename"`
+}
+
+// handleImportURL: POST /api/v1/storages/{id}/import-url {url, filename?}
+// Memvalidasi lalu mengantrekan task storage.import-url (202); unduhan,
+// probe, dan pendaftaran berkas berjalan di agent.
+func (s *Server) handleImportURL(w http.ResponseWriter, r *http.Request) {
+	id, ok := parsePathInt64(w, r, "id")
+	if !ok {
+		return
+	}
+	st, ok := s.storageOr404(w, r, id)
+	if !ok {
+		return
+	}
+	if !st.Enabled {
+		writeError(w, http.StatusConflict, "storage_disabled", "storage nonaktif")
+		return
+	}
+	var in struct {
+		URL      string `json:"url"`
+		Filename string `json:"filename,omitempty"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&in); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "body JSON tidak valid")
+		return
+	}
+	u, err := validateHTTPSImportURL(in.URL)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+	filename := in.Filename
+	if filename == "" {
+		filename = path.Base(u.Path)
+		if filename == "." || filename == "/" {
+			writeError(w, http.StatusBadRequest, "bad_request", "URL tidak memuat nama berkas; isi filename secara eksplisit")
+			return
+		}
+	}
+	if err := validateUploadFilename("import", filename); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+	existing, _ := s.db.ListStorageFiles(r.Context(), id, "import")
+	for _, f := range existing {
+		if f.Filename == filename {
+			writeError(w, http.StatusConflict, "already_exists", "berkas dengan nama itu sudah ada")
+			return
+		}
+	}
+	params, err := json.Marshal(importURLParams{StorageID: id, URL: in.URL, Filename: filename})
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "gagal menyiapkan task")
+		return
+	}
+	t, aerr := s.enqueueTask(r.Context(), userIDFrom(r), "storage.import-url", params,
+		fmt.Sprintf("storage:%d:import-url", id))
+	if aerr != nil {
+		writeError(w, aerr.status, aerr.code, aerr.message)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, t)
 }
 
 // handleUploadContent: POST /api/v1/storages/{id}/upload?filename=x.iso&kind=iso
