@@ -167,7 +167,7 @@ export const api = {
   deleteVM: (vmid: number) =>
     request<{ status: string; vmid: number }>(`/api/v1/vms/${vmid}`, { method: 'DELETE' }),
   resizeDisk: (vmid: number, diskId: number, sizeGb: number) =>
-    request<VMDisk>(`/api/v1/vms/${vmid}/disks/${diskId}`, {
+    request<VMDisk | Task>(`/api/v1/vms/${vmid}/disks/${diskId}`, {
       method: 'PUT',
       body: JSON.stringify({ size_gb: sizeGb }),
     }),

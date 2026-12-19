@@ -28,7 +28,7 @@ import {
 import Swal from 'sweetalert2'
 import AppLayout from '../layouts/AppLayout.vue'
 import AppIcon from '../components/AppIcon.vue'
-import { api, type Backup, type BackupSchedule, type FirewallRule, type MetricPoint, type Storage, type StorageFile, type VM, type VMCreateInput, type VMDetail, type VMDisk, type VMSnapshot } from '../api/client'
+import { api, type Backup, type BackupSchedule, type FirewallRule, type MetricPoint, type Storage, type StorageFile, type Task, type VM, type VMCreateInput, type VMDetail, type VMDisk, type VMSnapshot } from '../api/client'
 
 const dialog = useDialog()
 const message = useMessage()
@@ -96,7 +96,13 @@ async function submitResizeDisk() {
   if (!selected.value || resizeDiskId.value == null || resizing.value) return
   resizing.value = true
   try {
-    await api.resizeDisk(selected.value.vm.vmid, resizeDiskId.value, resizeSize.value)
+    const res = await api.resizeDisk(selected.value.vm.vmid, resizeDiskId.value, resizeSize.value)
+    if ('type' in res && res.type === 'vm.disk.resize') {
+      resizeTask.value = res
+      message.success('Resize online berjalan di background')
+      startResizePolling(res.id)
+      return
+    }
     showResizeModal.value = false
     message.success(`Ukuran disk diubah ke ${resizeSize.value} GB`)
     try {
@@ -110,6 +116,55 @@ async function submitResizeDisk() {
     resizing.value = false
   }
 }
+
+// Polling task resize online sampai terminal (pola sama dengan impor URL).
+const resizeTask = ref<Task | null>(null)
+let resizeTimer: ReturnType<typeof setInterval> | null = null
+
+function stopResizePolling() {
+  if (resizeTimer) {
+    clearInterval(resizeTimer)
+    resizeTimer = null
+  }
+}
+
+function startResizePolling(taskId: string) {
+  stopResizePolling()
+  resizeTimer = setInterval(async () => {
+    try {
+      const t = await api.getTask(taskId)
+      resizeTask.value = t
+      if (t.status === 'success') {
+        stopResizePolling()
+        showResizeModal.value = false
+        resizeTask.value = null
+        message.success(`Ukuran disk diubah ke ${resizeSize.value} GB`)
+        if (selected.value) selected.value = await api.getVM(selected.value.vm.vmid)
+      } else if (t.status === 'error') {
+        stopResizePolling()
+        resizeTask.value = null
+        message.error(t.error || 'Resize online gagal')
+      } else if (t.status === 'cancelled') {
+        stopResizePolling()
+        resizeTask.value = null
+        message.warning('Resize dibatalkan')
+      }
+    } catch {
+      // Polling sesaat gagal; coba lagi interval berikutnya.
+    }
+  }, 2000)
+}
+
+async function cancelResize() {
+  if (!resizeTask.value) return
+  try {
+    await api.cancelTask(resizeTask.value.id)
+  } catch {
+    // Status akhir tetap terbaca lewat polling.
+  }
+}
+
+onBeforeUnmount(stopResizePolling)
 const qemuCommand = ref('')
 const qemuNote = ref('')
 const loading = ref(false)
@@ -1280,10 +1335,22 @@ onMounted(() => void loadAll())
         <n-form-item label="Ukuran baru (GB)">
           <n-input-number v-model:value="resizeSize" :min="resizeCurrent" :max="4096" style="width: 100%" />
         </n-form-item>
-        <p class="vm-form-note">
+        <p v-if="selected && selected.vm.status === 'stopped'" class="vm-form-note">
           Ukuran sekarang {{ resizeCurrent }} GB. VM harus berhenti; setelah start, filesystem di dalam guest perlu
           diperbesar manual (mis. <span class="mono">growpart</span> + <span class="mono">resize2fs</span>).
         </p>
+        <p v-else class="vm-form-note">
+          Ukuran sekarang {{ resizeCurrent }} GB. VM berjalan: ukuran host diubah online tanpa restart; filesystem
+          di dalam guest perlu diperbesar manual setelah ini (mis. <span class="mono">growpart</span> +
+          <span class="mono">resize2fs</span>).
+        </p>
+        <div v-if="resizeTask" style="margin-top: 12px">
+          <div style="display: flex; justify-content: space-between; align-items: center">
+            <span>Resize online… {{ resizeTask.progress_pct }}%</span>
+            <n-button size="tiny" type="error" @click="cancelResize">Batalkan</n-button>
+          </div>
+          <n-progress :percentage="resizeTask.progress_pct" :height="10" style="margin-top: 6px" />
+        </div>
       </n-form>
       <template #footer>
         <n-space justify="end">
@@ -1376,7 +1443,6 @@ onMounted(() => void loadAll())
             <n-button
               v-if="!d.readonly"
               size="tiny"
-              :disabled="selected.vm.status !== 'stopped'"
               @click="openResizeDisk(d)"
             >
               Ubah ukuran
