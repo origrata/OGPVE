@@ -150,6 +150,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/containers", s.requirePrivilege(authz.PrivVMAllocate, s.handleCreateContainer))
 	mux.HandleFunc("GET /api/v1/containers", s.requirePrivilege(authz.PrivVMAudit, s.handleListContainers))
 	mux.HandleFunc("GET /api/v1/containers/{ctid}", s.requirePrivilege(authz.PrivVMAudit, s.handleGetContainer))
+	mux.HandleFunc("GET /api/v1/containers/{ctid}/logs", s.requirePrivilege(authz.PrivVMAudit, s.handleContainerLogs))
 	mux.HandleFunc("DELETE /api/v1/containers/{ctid}", s.requirePrivilege(authz.PrivVMDelete, s.handleDestroyContainer))
 	mux.HandleFunc("POST /api/v1/containers/{ctid}/actions/{action}", s.requirePrivilege(authz.PrivVMPowerMgmt, s.handleContainerAction))
 	mux.HandleFunc("GET /api/v1/containers/{ctid}/console", s.requirePrivilege(authz.PrivVMConsole, s.handleContainerConsole))

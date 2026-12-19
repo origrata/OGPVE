@@ -3,7 +3,6 @@ package hypervisor
 import (
 	"encoding/json"
 	"fmt"
-	"strconv"
 	"strings"
 
 	"ogpve/internal/db"
@@ -51,33 +50,7 @@ func parseDockerCommand(s string) ([]string, error) {
 }
 
 func parseDockerPorts(s string) ([]dockdrv.PortBinding, error) {
-	var out []dockdrv.PortBinding
-	for _, line := range strings.Split(s, "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-		proto := "tcp"
-		main := line
-		if i := strings.LastIndex(line, "/"); i >= 0 {
-			main = line[:i]
-			proto = strings.ToLower(line[i+1:])
-			if proto != "tcp" && proto != "udp" && proto != "sctp" {
-				return nil, fmt.Errorf("protokol port tidak dikenal: %s", line)
-			}
-		}
-		parts := strings.Split(main, ":")
-		if len(parts) != 2 {
-			return nil, fmt.Errorf("format port harus host:container[/proto]: %s", line)
-		}
-		hostPort, err1 := strconv.Atoi(strings.TrimSpace(parts[0]))
-		contPort, err2 := strconv.Atoi(strings.TrimSpace(parts[1]))
-		if err1 != nil || err2 != nil || hostPort < 1 || hostPort > 65535 || contPort < 1 || contPort > 65535 {
-			return nil, fmt.Errorf("port tidak valid: %s", line)
-		}
-		out = append(out, dockdrv.PortBinding{HostPort: hostPort, ContainerPort: contPort, Proto: proto})
-	}
-	return out, nil
+	return dockdrv.ParsePorts(s)
 }
 
 // dockerCreate menjalankan jalur create runtime docker: pull -> create ->

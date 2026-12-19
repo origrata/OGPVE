@@ -315,7 +315,15 @@ export const api = {
     storage_id?: number | null
     bridge?: string
     unprivileged: boolean
+    runtime?: string
+    docker_image?: string
+    docker_command?: string
+    docker_env?: string
+    docker_ports?: string
+    docker_restart?: string
   }) => request<Task>('/api/v1/containers', { method: 'POST', body: JSON.stringify(input) }),
+  containerLogs: (ctid: number, tail = 200) =>
+    request<{ logs: string }>(`/api/v1/containers/${ctid}/logs?tail=${tail}`),
   containerAction: (
     ctid: number,
     action: 'start' | 'stop' | 'shutdown' | 'freeze' | 'unfreeze',
@@ -391,6 +399,13 @@ export interface Container {
   memory_mb: number
   bridge: string
   unprivileged: boolean
+  runtime: string
+  runtime_id?: string
+  docker_image?: string
+  docker_command?: string
+  docker_env?: string
+  docker_ports?: string
+  docker_restart?: string
   created_at: string
 }
 

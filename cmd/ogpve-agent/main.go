@@ -56,6 +56,7 @@ func main() {
 	mux.HandleFunc("GET /v1/containers/{ctid}/console", func(w http.ResponseWriter, r *http.Request) {
 		containerConsoleHandler(store, w, r)
 	})
+	mux.HandleFunc("GET /v1/containers/{ctid}/logs", containerLogsHandler(store))
 
 	server := &http.Server{Addr: *listen, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)

@@ -3,12 +3,16 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"ogpve/internal/db"
+	"ogpve/internal/dockdrv"
 )
 
 var ctNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]*$`)
@@ -48,17 +52,35 @@ func (s *Server) handleCreateContainer(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad_request", "nama container harus [A-Za-z0-9-] diawali alfanumerik, maks 32 karakter")
 		return
 	}
-	distro := in.Distro
-	if distro == "" {
-		distro = "ubuntu"
+	runtime := in.Runtime
+	if runtime == "" {
+		runtime = "lxc"
 	}
-	switch distro {
-	case "ubuntu", "debian", "alpine":
+	switch runtime {
+	case "lxc", "docker":
 	default:
-		writeError(w, http.StatusBadRequest, "bad_request", "distro harus ubuntu|debian|alpine")
+		writeError(w, http.StatusBadRequest, "bad_request", "runtime harus lxc|docker")
 		return
 	}
-	in.Distro = distro
+	in.Runtime = runtime
+	if runtime == "docker" {
+		if err := validateDockerCreate(&in); err != nil {
+			writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+			return
+		}
+	} else {
+		distro := in.Distro
+		if distro == "" {
+			distro = "ubuntu"
+		}
+		switch distro {
+		case "ubuntu", "debian", "alpine":
+		default:
+			writeError(w, http.StatusBadRequest, "bad_request", "distro harus ubuntu|debian|alpine")
+			return
+		}
+		in.Distro = distro
+	}
 	if in.Cores < 0 || in.Cores > 128 {
 		writeError(w, http.StatusBadRequest, "bad_request", "cores harus 0..128 (0 = tanpa batas eksplisit)")
 		return
@@ -191,7 +213,12 @@ func (s *Server) handleCreateCTSnapshot(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
-	if _, ok := s.containerOr404(w, r, ctid); !ok {
+	ct, ok := s.containerOr404(w, r, ctid)
+	if !ok {
+		return
+	}
+	if ct.Runtime == "docker" {
+		writeError(w, http.StatusBadRequest, "bad_request", "snapshot tidak didukung untuk runtime docker")
 		return
 	}
 	var body struct {
@@ -285,7 +312,12 @@ func (s *Server) handleCloneContainer(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if _, ok := s.containerOr404(w, r, ctid); !ok {
+	ct, ok := s.containerOr404(w, r, ctid)
+	if !ok {
+		return
+	}
+	if ct.Runtime == "docker" {
+		writeError(w, http.StatusBadRequest, "bad_request", "clone tidak didukung untuk runtime docker")
 		return
 	}
 	var body struct {
@@ -359,4 +391,90 @@ func (s *Server) handleContainerConsole(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	s.proxyWS(w, r, "/v1/containers/"+strconv.Itoa(ctid)+"/console", ctid, s.ctNodeIDFor(r.Context(), ctid))
+}
+
+// validateDockerCreate memvalidasi field docker pada input buat container.
+func validateDockerCreate(in *db.NewContainer) error {
+	image := strings.TrimSpace(in.DockerImage)
+	if image == "" || len(image) > 255 || !dockerImageRe.MatchString(image) {
+		return errors.New("docker_image wajib dan hanya boleh huruf/angka dan karakter ._-/:@")
+	}
+	for _, line := range strings.Split(in.DockerEnv, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		eq := strings.Index(line, "=")
+		if eq <= 0 || !dockerEnvKeyRe.MatchString(line[:eq]) {
+			return errors.New("docker_env harus baris KEY=VALUE dengan KEY valid")
+		}
+	}
+	if strings.TrimSpace(in.DockerCommand) != "" {
+		var cmd []string
+		if err := json.Unmarshal([]byte(in.DockerCommand), &cmd); err != nil {
+			return errors.New("docker_command harus array JSON string")
+		}
+	}
+	if _, err := dockdrv.ParsePorts(in.DockerPorts); err != nil {
+		return err
+	}
+	switch in.DockerRestart {
+	case "", "no", "always", "unless-stopped", "on-failure":
+	default:
+		return errors.New("docker_restart harus no|always|unless-stopped|on-failure")
+	}
+	return nil
+}
+
+var dockerImageRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._\-/:@]*$`)
+var dockerEnvKeyRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// handleContainerLogs: GET /api/v1/containers/{ctid}/logs?tail=N (docker saja)
+func (s *Server) handleContainerLogs(w http.ResponseWriter, r *http.Request) {
+	ctid, ok := parseCTID(w, r)
+	if !ok {
+		return
+	}
+	c, ok := s.containerOr404(w, r, ctid)
+	if !ok {
+		return
+	}
+	if c.Runtime != "docker" {
+		writeError(w, http.StatusBadRequest, "bad_request", "logs hanya tersedia untuk runtime docker")
+		return
+	}
+	tail := 200
+	if v := r.URL.Query().Get("tail"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			tail = n
+		}
+	}
+	if tail > 5000 {
+		tail = 5000
+	}
+	base := s.agentURL
+	if c.NodeID != "" {
+		base = s.agentURLForNode(r.Context(), c.NodeID)
+	}
+	u := fmt.Sprintf("%s/v1/containers/%d/logs?tail=%d", base, ctid, tail)
+	client := &http.Client{Timeout: 15 * time.Second}
+	resp, err := client.Get(u)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, "agent_unavailable", "gagal menghubungi agent: "+err.Error())
+		return
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if resp.StatusCode != http.StatusOK {
+		writeError(w, http.StatusBadGateway, "agent_error", "agent gagal membaca logs: "+strings.TrimSpace(string(body)))
+		return
+	}
+	var out struct {
+		Logs string `json:"logs"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil {
+		writeError(w, http.StatusBadGateway, "agent_error", "respons logs agent tidak valid")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"logs": out.Logs})
 }
