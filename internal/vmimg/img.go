@@ -128,6 +128,24 @@ func runQemuImg(args ...string) error {
 	return nil
 }
 
+// Resize mengubah ukuran virtual berkas disk yang sudah ada ke sizeGB GiB.
+// Berkas tidak ada adalah error (tidak pernah membuat berkas baru di sini).
+func Resize(path, format string, sizeGB int) error {
+	switch format {
+	case "qcow2":
+		return runQemuImg("resize", path, fmt.Sprintf("%dG", sizeGB))
+	case "raw":
+		f, err := os.OpenFile(path, os.O_RDWR, 0)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		return f.Truncate(int64(sizeGB) << 30)
+	default:
+		return fmt.Errorf("format resize tidak didukung: %s", format)
+	}
+}
+
 // SnapshotCreate membuat snapshot internal qcow2 bernama name pada satu berkas.
 func SnapshotCreate(path, name string) error { return runQemuImg("snapshot", "-c", name, path) }
 
