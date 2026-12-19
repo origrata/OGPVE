@@ -111,9 +111,10 @@ func (s *Store) CloneContainer(ctx context.Context, sourceCTID int, newName stri
 		owner = userID
 	}
 	res, err := s.DB.ExecContext(ctx, `
-		INSERT INTO containers(ctid, name, node_id, distro, release, arch, storage_id, cores, memory_mb, bridge, unprivileged, user_id)
-		VALUES ((SELECT COALESCE(MAX(ctid), 199) + 1 FROM containers), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		newName, src.NodeID, src.Distro, src.Release, src.Arch, storageID, src.Cores, src.MemoryMB, src.Bridge, boolToInt(src.Unprivileged), owner)
+		INSERT INTO containers(ctid, name, node_id, distro, release, arch, storage_id, cores, memory_mb, bridge, unprivileged, user_id, runtime, runtime_id, docker_image, docker_command, docker_env, docker_ports, docker_restart)
+		VALUES ((SELECT COALESCE(MAX(ctid), 199) + 1 FROM containers), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		newName, src.NodeID, src.Distro, src.Release, src.Arch, storageID, src.Cores, src.MemoryMB, src.Bridge, boolToInt(src.Unprivileged), owner,
+		src.Runtime, "", src.DockerImage, src.DockerCommand, src.DockerEnv, src.DockerPorts, src.DockerRestart)
 	if err != nil {
 		return Container{}, err
 	}

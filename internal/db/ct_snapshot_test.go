@@ -69,3 +69,43 @@ func TestCTSnapshotLifecycleAndCloneContainer(t *testing.T) {
 		t.Fatalf("snapshot clone ikut terhapus diharapkan 0, dapat %d", n)
 	}
 }
+
+func TestContainerDockerFieldsRoundTrip(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	ctx := context.Background()
+	c, err := store.CreateContainer(ctx, NewContainer{
+		Name: "ct-docker", Runtime: "docker", DockerImage: "busybox:latest",
+		DockerCommand: `["sleep","infinity"]`, DockerEnv: "UJI=ok", DockerPorts: "8080:80/tcp", DockerRestart: "unless-stopped",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Runtime != "docker" || c.DockerImage != "busybox:latest" || c.DockerRestart != "unless-stopped" {
+		t.Fatalf("docker fields tidak tersimpan: %+v", c)
+	}
+	got, err := store.GetContainer(ctx, c.CTID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.DockerCommand != `["sleep","infinity"]` || got.DockerEnv != "UJI=ok" || got.DockerPorts != "8080:80/tcp" {
+		t.Fatalf("round-trip salah: %+v", got)
+	}
+	if err := store.SetContainerRuntimeID(ctx, c.CTID, "abc123"); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = store.GetContainer(ctx, c.CTID)
+	if got.RuntimeID != "abc123" {
+		t.Fatalf("runtime_id = %q", got.RuntimeID)
+	}
+	plain, err := store.CreateContainer(ctx, NewContainer{Name: "ct-lxc"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plain.Runtime != "lxc" || plain.DockerRestart != "no" {
+		t.Fatalf("default salah: runtime=%q restart=%q", plain.Runtime, plain.DockerRestart)
+	}
+}
