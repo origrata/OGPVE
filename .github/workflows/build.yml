@@ -58,6 +58,10 @@ jobs:
         run: |
           ./deploy/install.sh --version v9.9.9 --dry-run --force-os 2>&1 | grep -q "releases/download/v9.9.9"
           ./deploy/install.sh --dry-run --force-os >/dev/null
+      - name: Smoke installer — --with-docker dry-run
+        run: |
+          ./deploy/install.sh --with-docker --dry-run --force-os 2>&1 | grep -q "docker.io"
+          ./deploy/install.sh --with-docker --dry-run --force-os 2>&1 | grep -q "usermod -aG docker"
       - name: go build
         run: |
           mkdir -p bin

@@ -37,6 +37,7 @@ FORCE_OS=0
 SKIP_APT=0
 ASSUME_YES=0
 UNINSTALL=0
+WITH_DOCKER=0
 STORAGE_PATH="/var/lib/ogpve/storage"
 API_LISTEN_DEFAULT="0.0.0.0:8006"
 BRIDGE_NAME="vmbr0"
@@ -64,6 +65,8 @@ Opsi:
   --admin-user NAME         username admin pertama (default admin)
   --version V               pin versi rilis yang dipasang (default: rilis terbaru;
                             env setara OGPVE_VERSION)
+  --with-docker             instal Docker Engine (docker.io) + beri user ogpve akses
+                            socket-nya (fitur container Docker; lihat catatan keamanan)
   --yes                     jawab ya untuk semua konfirmasi
   --uninstall               berhenti/nonaktifkan service & hapus unit+binary (data tetap)
   -h, --help                tampilkan bantuan ini
@@ -88,6 +91,7 @@ while [[ $# -gt 0 ]]; do
     --bridge-iface) shift; BRIDGE_IFACE="${1:?--bridge-iface butuh nilai}" ;;
     --admin-user) shift; ADMIN_USER_FLAG="${1:?--admin-user butuh nilai}" ;;
     --version) shift; VERSION_PIN="${1:?--version butuh nilai}" ;;
+    --with-docker) WITH_DOCKER=1 ;;
     -h|--help) usage; exit 0 ;;
     *) echo "opsi tidak dikenal: $1" >&2; usage >&2; exit 2 ;;
   esac
@@ -239,6 +243,10 @@ PACKAGES=(
 if [[ "${SKIP_APT}" -eq 0 ]]; then
   run apt-get update
   run env DEBIAN_FRONTEND=noninteractive apt-get install -y "${PACKAGES[@]}"
+  if [[ "${WITH_DOCKER}" -eq 1 ]]; then
+    run env DEBIAN_FRONTEND=noninteractive apt-get install -y docker.io
+    run systemctl enable --now docker
+  fi
 else
   echo "Melewati apt (--skip-apt)."
 fi
@@ -248,6 +256,9 @@ if ! id ogpve >/dev/null 2>&1; then
   run useradd --system --home-dir /var/lib/ogpve --shell /usr/sbin/nologin ogpve
 fi
 run usermod -aG kvm ogpve
+if [[ "${WITH_DOCKER}" -eq 1 ]]; then
+  run usermod -aG docker ogpve
+fi
 # Rentang subuid/subgid untuk container unprivileged milik user ogpve (ADR-0001).
 run bash -c "touch /etc/subuid /etc/subgid; grep -qx 'ogpve:100000:65536' /etc/subuid || echo 'ogpve:100000:65536' >> /etc/subuid; grep -qx 'ogpve:100000:65536' /etc/subgid || echo 'ogpve:100000:65536' >> /etc/subgid"
 # Izin user ogpve memasang veth ke bridge pada mode unprivileged.
@@ -419,6 +430,22 @@ if [[ "${DRY_RUN}" -eq 0 ]]; then
   if command -v kvm-ok >/dev/null 2>&1; then
     kvm-ok || warn "kvm-ok melaporkan masalah virtualisasi (periksa BIOS/firmware & modul kvm)."
   fi
+  if [[ "${WITH_DOCKER}" -eq 1 ]]; then
+    if runuser -u ogpve -- docker version >/dev/null 2>&1; then
+      echo "Docker aktif — user ogpve bisa mengakses socket."
+    else
+      warn "Docker terpasang tapi user ogpve belum bisa akses socket. Periksa: id ogpve; lalu: sudo systemctl restart ogpve-agent"
+    fi
+  fi
+fi
+
+# ---------------------------------------------------------------- catatan keamanan docker
+if [[ "${WITH_DOCKER}" -eq 1 ]]; then
+  cat >&2 <<'EOF'
+CATATAN KEAMANAN: --with-docker menempatkan user ogpve di grup docker — setara root
+di host ini (socket daemon Docker). Batasi siapa yang boleh menjalankan instalasi
+dengan flag ini; tanpa flag tersebut Docker tidak disentuh.
+EOF
 fi
 
 # ---------------------------------------------------------------- versi terpasang
