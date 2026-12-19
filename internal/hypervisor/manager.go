@@ -238,7 +238,12 @@ func (m *Manager) prepareCloudInit(tc *task.Context, detail db.VMDetail) (string
 		VMID: detail.VM.VMID, Hostname: detail.VM.Name,
 		User: ci.User, Password: ci.Password, SSHKeys: ci.SSHKeys,
 		IPConfig: ci.IPConfig, Nameserver: ci.Nameserver, DNSDomain: ci.DNSDomain,
-		Packages: ci.Packages,
+		Packages: ci.Packages, Autoinstall: ci.Autoinstall,
+	}
+	if ci.Password != "" {
+		// Kegagalan hash hanya menghilangkan baris password dari blok
+		// autoinstall; user-data biasa tetap ditulis seperti biasa.
+		cfg.PasswordHash, _ = cloudinit.HashPassword(ci.Password)
 	}
 	if err := cloudinit.GenerateISO(cfg, tool, outPath); err != nil {
 		return "", err

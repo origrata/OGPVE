@@ -4,6 +4,8 @@ package cloudinit
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"os/exec"
@@ -23,6 +25,32 @@ type Config struct {
 	Nameserver string // daftar IP DNS, pisah koma/spasi
 	DNSDomain  string // domain pencarian DNS (nameservers.search)
 	Packages   string // satu paket apt per baris (cloud-init `packages:`)
+	// Autoinstall mengaktifkan blok autoinstall subiquity pada user-data;
+	// PasswordHash adalah sandi ter-hash SHA512-crypt untuk blok identity.
+	Autoinstall  bool
+	PasswordHash string
+}
+
+// HashPassword menghitung hash SHA512-crypt ($6$) lewat `openssl passwd -6`
+// dengan salt acak; dipakai blok autoinstall subiquity.
+func HashPassword(plaintext string) (string, error) {
+	bin, err := exec.LookPath("openssl")
+	if err != nil {
+		return "", err
+	}
+	saltBytes := make([]byte, 8)
+	if _, err := rand.Read(saltBytes); err != nil {
+		return "", err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin, "passwd", "-6", "-salt", hex.EncodeToString(saltBytes), "-stdin")
+	cmd.Stdin = strings.NewReader(plaintext)
+	out, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("openssl passwd gagal: %w", err)
+	}
+	return strings.TrimSpace(string(out)), nil
 }
 
 // sanitizeYAMLValue membuang karakter baris-baru dari nilai skalar agar tidak
@@ -72,7 +100,43 @@ func RenderUserData(cfg Config) string {
 			fmt.Fprintf(&b, "  - %s\n", sanitizeYAMLValue(p))
 		}
 	}
+	renderAutoinstall(&b, cfg)
 	return b.String()
+}
+
+// renderAutoinstall menambahkan blok autoinstall subiquity (versi 1) dari
+// field existing, hanya bila aktif dan user terisi.
+func renderAutoinstall(b *strings.Builder, cfg Config) {
+	user := sanitizeYAMLValue(cfg.User)
+	if !cfg.Autoinstall || user == "" {
+		return
+	}
+	hostname := sanitizeYAMLValue(cfg.Hostname)
+	if hostname == "" {
+		hostname = fmt.Sprintf("vm-%d", cfg.VMID)
+	}
+	b.WriteString("autoinstall:\n")
+	b.WriteString("  version: 1\n")
+	b.WriteString("  identity:\n")
+	fmt.Fprintf(b, "    hostname: %s\n", hostname)
+	fmt.Fprintf(b, "    username: %s\n", user)
+	if h := sanitizeYAMLValue(cfg.PasswordHash); h != "" {
+		fmt.Fprintf(b, "    password: %s\n", h)
+	}
+	if keys := sshKeyLines(cfg.SSHKeys); len(keys) > 0 {
+		b.WriteString("  ssh:\n")
+		b.WriteString("    install-server: true\n")
+		b.WriteString("    authorized-keys:\n")
+		for _, k := range keys {
+			fmt.Fprintf(b, "      - %s\n", sanitizeYAMLValue(k))
+		}
+	}
+	if pkgs := sshKeyLines(cfg.Packages); len(pkgs) > 0 {
+		b.WriteString("  packages:\n")
+		for _, p := range pkgs {
+			fmt.Fprintf(b, "    - %s\n", sanitizeYAMLValue(p))
+		}
+	}
 }
 
 // RenderMetaData menghasilkan isi meta-data.

@@ -124,3 +124,102 @@ func TestRenderCloudInitInputs(t *testing.T) {
 		t.Fatalf("passthrough YAML berubah: %q", got)
 	}
 }
+
+func TestRenderUserDataUnchangedWithoutAutoinstall(t *testing.T) {
+	cfg := Config{
+		VMID: 100, Hostname: "vm-uji", User: "debian", Password: "rahasia",
+		SSHKeys: "ssh-ed25519 AAAA kunci1", Packages: "htop",
+	}
+	want := "#cloud-config\n" +
+		"hostname: vm-uji\n" +
+		"users:\n" +
+		"  - name: debian\n" +
+		"    sudo: ALL=(ALL) NOPASSWD:ALL\n" +
+		"    shell: /bin/bash\n" +
+		"    password: 'rahasia'\n" +
+		"    expire: false\n" +
+		"    ssh_authorized_keys:\n" +
+		"      - ssh-ed25519 AAAA kunci1\n" +
+		"ssh_pwauth: true\n" +
+		"packages:\n" +
+		"  - htop\n"
+	if got := RenderUserData(cfg); got != want {
+		t.Fatalf("user-data berubah tanpa autoinstall:\n--- dapat ---\n%s\n--- harap ---\n%s", got, want)
+	}
+}
+
+func TestRenderAutoinstall(t *testing.T) {
+	cfg := Config{
+		VMID: 100, Hostname: "vm-uji", User: "ubuntu",
+		PasswordHash: "$6$salt$hash", SSHKeys: "ssh-ed25519 AAAA uji", Packages: "curl\nhtop",
+		Autoinstall: true,
+	}
+	ud := RenderUserData(cfg)
+	for _, want := range []string{
+		"autoinstall:\n",
+		"  version: 1\n",
+		"  identity:\n",
+		"    hostname: vm-uji\n",
+		"    username: ubuntu\n",
+		"    password: $6$salt$hash\n",
+		"  ssh:\n",
+		"    install-server: true\n",
+		"    authorized-keys:\n",
+		"      - ssh-ed25519 AAAA uji\n",
+		"  packages:\n",
+		"    - curl\n",
+		"    - htop\n",
+	} {
+		if !strings.Contains(ud, want) {
+			t.Fatalf("user-data autoinstall tidak memuat %q:\n%s", want, ud)
+		}
+	}
+	// Hostname kosong -> vm-<vmid>.
+	cfg2 := Config{VMID: 107, User: "ubuntu", PasswordHash: "$6$salt$hash", Autoinstall: true}
+	if ud2 := RenderUserData(cfg2); !strings.Contains(ud2, "    hostname: vm-107\n") {
+		t.Fatalf("hostname default salah:\n%s", ud2)
+	}
+	// Tanpa user -> blok tidak ditulis sama sekali.
+	cfg3 := Config{VMID: 100, Autoinstall: true, PasswordHash: "$6$salt$hash"}
+	if ud3 := RenderUserData(cfg3); strings.Contains(ud3, "autoinstall:") {
+		t.Fatalf("blok autoinstall ditulis tanpa user:\n%s", ud3)
+	}
+	// Tanpa hash -> identity tanpa baris password.
+	cfg4 := Config{VMID: 100, User: "ubuntu", Autoinstall: true}
+	if ud4 := RenderUserData(cfg4); !strings.Contains(ud4, "  identity:\n") || strings.Contains(ud4, "    password:") {
+		t.Fatalf("identity tanpa hash salah:\n%s", ud4)
+	}
+}
+
+func TestHashPassword(t *testing.T) {
+	bin, err := exec.LookPath("openssl")
+	if err != nil {
+		t.Skip("openssl tidak ada di mesin uji — HashPassword dilewati")
+	}
+	h, err := HashPassword("rahasia: #123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(h, "$6$") {
+		t.Fatalf("format hash salah: %q", h)
+	}
+	parts := strings.Split(h, "$")
+	if len(parts) != 4 {
+		t.Fatalf("struktur hash salah: %q", h)
+	}
+	recompute := func(pw string) string {
+		cmd := exec.Command(bin, "passwd", "-6", "-salt", parts[2], "-stdin")
+		cmd.Stdin = strings.NewReader(pw)
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	if recompute("rahasia: #123") != h {
+		t.Fatal("hash tidak terverifikasi dengan sandi yang benar")
+	}
+	if recompute("salah") == h {
+		t.Fatal("hash cocok dengan sandi yang salah")
+	}
+}
