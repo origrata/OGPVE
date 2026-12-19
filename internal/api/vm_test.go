@@ -212,6 +212,17 @@ func TestValidateVMConfigPasswordNeedsUser(t *testing.T) {
 	if msg := validateVMConfig(noPass); msg != "" {
 		t.Fatalf("tanpa password harus lolos, dapat: %s", msg)
 	}
+	// Autoinstall tanpa user ditolak; dengan user lolos.
+	autoNoUser := base
+	autoNoUser.CloudInit = &db.VMCloudInit{Autoinstall: true}
+	if msg := validateVMConfig(autoNoUser); msg != "autoinstall membutuhkan user cloud-init" {
+		t.Fatalf("autoinstall tanpa user -> %q, harap pesan autoinstall", msg)
+	}
+	autoUser := base
+	autoUser.CloudInit = &db.VMCloudInit{Autoinstall: true, User: "ubuntu"}
+	if msg := validateVMConfig(autoUser); msg != "" {
+		t.Fatalf("autoinstall dengan user harus lolos, dapat: %s", msg)
+	}
 }
 
 func TestValidateVMConfigBootOrder(t *testing.T) {
