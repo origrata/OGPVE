@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, h, onMounted, reactive, ref } from 'vue'
+import { computed, h, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   NAlert,
@@ -13,15 +13,20 @@ import {
   NFormItem,
   NInput,
   NInputNumber,
+  NModal,
   NSelect,
   NSpace,
   NSwitch,
+  NTabPane,
+  NTabs,
   NTag,
   NText,
   useDialog,
   useMessage,
   type DataTableColumns,
 } from 'naive-ui'
+import Swal from 'sweetalert2'
+import AppIcon from '../components/AppIcon.vue'
 import AppLayout from '../layouts/AppLayout.vue'
 import { api, type Container, type CTSnapshot, type Storage } from '../api/client'
 
@@ -55,6 +60,31 @@ const form = reactive({
   docker_ports: '',
   docker_restart: 'no',
 })
+
+// Tema gelap SweetAlert2 selaras panel; container diangkat di atas modal Naive (pola Buat VM).
+const swalDark = {
+  background: '#111E36',
+  color: '#F8FAFC',
+  confirmButtonColor: '#2DD4BF',
+  cancelButtonColor: '#2E4A75',
+  customClass: { container: 'swal-on-top' },
+} as const
+
+const showCreateModal = ref(false)
+const creating = ref(false)
+const activeTab = ref<string>('umum')
+
+watch(
+  () => form.runtime,
+  (rt) => {
+    activeTab.value = rt
+  },
+)
+
+function openCreate() {
+  activeTab.value = 'umum'
+  showCreateModal.value = true
+}
 
 const dockerAvailable = ref(false)
 const dockerVersion = ref('')
@@ -260,7 +290,19 @@ async function cloneContainer() {
 }
 
 async function createContainer() {
+  if (creating.value) return
+  if (form.runtime === 'docker' && !form.docker_image.trim()) {
+    await Swal.fire({
+      ...swalDark,
+      icon: 'error',
+      title: 'Image belum diisi',
+      text: 'Isi image pada tab Docker.',
+      confirmButtonText: 'Mengerti',
+    })
+    return
+  }
   error.value = ''
+  creating.value = true
   try {
     const base = {
       name: form.name.trim(),
@@ -289,9 +331,18 @@ async function createContainer() {
             unprivileged: form.unprivileged,
           })
     message.success(`Pembuatan container diantrekan (${task.type}) — pantau di Tasks lalu muat ulang`)
+    showCreateModal.value = false
     form.name = ''
+    form.docker_image = ''
+    form.docker_command = ''
+    form.docker_env = ''
+    form.docker_ports = ''
+    form.release = ''
+    form.bridge = ''
   } catch (e) {
     error.value = e instanceof Error ? e.message : 'Gagal membuat container'
+  } finally {
+    creating.value = false
   }
 }
 
@@ -350,50 +401,113 @@ onMounted(() => void loadAll())
   <AppLayout>
     <n-alert v-if="error" type="error" :title="error" style="margin-bottom: 16px" />
 
-    <n-card title="Buat Container" style="margin-bottom: 16px">
-      <n-form inline @submit.prevent="createContainer">
-        <n-form-item label="Nama"><n-input v-model:value="form.name" placeholder="ct-alpine-1" /></n-form-item>
-        <n-form-item label="Runtime"><n-select v-model:value="form.runtime" :options="runtimeOptions" style="width: 190px" /></n-form-item>
-        <template v-if="form.runtime === 'lxc'">
-          <n-form-item label="Distro"><n-select v-model:value="form.distro" :options="distroOptions" style="width: 130px" /></n-form-item>
-          <n-form-item label="Rilis">
-            <n-input v-model:value="form.release" placeholder="(default distro)" style="width: 140px" />
-          </n-form-item>
-        </template>
-        <template v-else>
-          <n-form-item label="Image"><n-input v-model:value="form.docker_image" placeholder="busybox:latest" style="width: 240px" /></n-form-item>
-        </template>
-        <n-form-item label="CPU"><n-input-number v-model:value="form.cores" :min="1" :max="64" style="width: 90px" /></n-form-item>
-        <n-form-item label="RAM MB"><n-input-number v-model:value="form.memory_mb" :min="0" :step="256" style="width: 120px" /></n-form-item>
-        <template v-if="form.runtime === 'lxc'">
-          <n-form-item label="Storage rootfs">
-            <n-select
-              v-model:value="form.storage_id"
-              :options="storages.map((s) => ({ label: `${s.name} (${s.path})`, value: s.id }))"
-              clearable
-              placeholder="lokasi bawaan LXC"
-              style="width: 230px"
-            />
-          </n-form-item>
-          <n-form-item label="Bridge"><n-input v-model:value="form.bridge" placeholder="(kosong = tanpa jaringan)" style="width: 150px" /></n-form-item>
-          <n-form-item label="Unprivileged"><n-switch v-model:value="form.unprivileged" /></n-form-item>
-        </template>
-        <template v-else>
-          <n-form-item label="Command"><n-input v-model:value="form.docker_command" placeholder='["sleep","infinity"] (JSON array)' style="width: 260px" /></n-form-item>
-          <n-form-item label="Restart"><n-select v-model:value="form.docker_restart" :options="restartPolicyOptions" style="width: 210px" /></n-form-item>
-          <n-form-item label="Env"><n-input v-model:value="form.docker_env" type="textarea" :rows="2" placeholder="KEY=VALUE (satu per baris)" style="width: 240px" /></n-form-item>
-          <n-form-item label="Ports"><n-input v-model:value="form.docker_ports" type="textarea" :rows="2" placeholder="8080:80 (host:container per baris)" style="width: 240px" /></n-form-item>
-        </template>
-        <n-button type="primary" attr-type="submit" :disabled="!form.name.trim() || (form.runtime === 'docker' && !form.docker_image.trim())">Buat Container</n-button>
+    <div class="page-toolbar">
+      <span class="toolbar-note">{{ containers.length }} container terdaftar</span>
+      <n-space>
+        <n-button size="small" :loading="loading" @click="loadAll">
+          <template #icon><AppIcon name="refresh" :size="15" /></template>
+          Muat ulang
+        </n-button>
+        <n-button size="small" type="primary" @click="openCreate">
+          <template #icon><AppIcon name="plus" :size="15" /></template>
+          Buat Container
+        </n-button>
+      </n-space>
+    </div>
+
+    <n-modal
+      v-model:show="showCreateModal"
+      preset="card"
+      title="Buat Container"
+      :style="{ width: 'min(720px, calc(100vw - 2rem))' }"
+      :mask-closable="!creating"
+      :closable="!creating"
+    >
+      <n-form label-placement="top">
+        <n-tabs v-model:value="activeTab" type="line" animated>
+          <n-tab-pane name="umum" tab="Umum">
+            <div class="ct-form-grid">
+              <n-form-item label="Nama" class="span-2">
+                <n-input v-model:value="form.name" placeholder="ct-alpine-1" />
+              </n-form-item>
+              <n-form-item label="Runtime">
+                <n-select v-model:value="form.runtime" :options="runtimeOptions" style="width: 100%" />
+              </n-form-item>
+              <n-form-item label="CPU (core)">
+                <n-input-number v-model:value="form.cores" :min="1" :max="64" style="width: 100%" />
+              </n-form-item>
+              <n-form-item label="RAM (MB)">
+                <n-input-number v-model:value="form.memory_mb" :min="0" :step="256" style="width: 100%" />
+              </n-form-item>
+            </div>
+          </n-tab-pane>
+          <n-tab-pane v-if="form.runtime === 'lxc'" name="lxc" tab="LXC">
+            <div class="ct-form-grid">
+              <n-form-item label="Distro">
+                <n-select v-model:value="form.distro" :options="distroOptions" style="width: 100%" />
+              </n-form-item>
+              <n-form-item label="Rilis">
+                <n-input v-model:value="form.release" placeholder="(default distro)" style="width: 100%" />
+              </n-form-item>
+              <n-form-item label="Storage rootfs" class="span-2">
+                <n-select
+                  v-model:value="form.storage_id"
+                  :options="storages.map((s) => ({ label: `${s.name} (${s.path})`, value: s.id }))"
+                  clearable
+                  placeholder="lokasi bawaan LXC"
+                  style="width: 100%"
+                />
+              </n-form-item>
+              <n-form-item label="Bridge">
+                <n-input v-model:value="form.bridge" placeholder="(kosong = tanpa jaringan)" style="width: 100%" />
+              </n-form-item>
+              <n-form-item label="Unprivileged">
+                <n-switch v-model:value="form.unprivileged" />
+              </n-form-item>
+            </div>
+            <n-text depth="3" style="font-size: 12px">
+              Pembuatan mengunduh image template distro dari images.linuxcontainers.org lalu mengaturnya sebagai task.
+              Unprivileged adalah mode default yang aman (ADR-0001).
+            </n-text>
+          </n-tab-pane>
+          <n-tab-pane v-if="form.runtime === 'docker'" name="docker" tab="Docker">
+            <div class="ct-form-grid">
+              <n-form-item label="Image" class="span-2">
+                <n-input v-model:value="form.docker_image" placeholder="busybox:latest" style="width: 100%" />
+              </n-form-item>
+              <n-form-item label="Command" class="span-2">
+                <n-input v-model:value="form.docker_command" placeholder='["sleep","infinity"] (JSON array)' style="width: 100%" />
+              </n-form-item>
+              <n-form-item label="Restart">
+                <n-select v-model:value="form.docker_restart" :options="restartPolicyOptions" style="width: 100%" />
+              </n-form-item>
+              <n-form-item label="Env">
+                <n-input v-model:value="form.docker_env" type="textarea" :rows="2" placeholder="KEY=VALUE (satu per baris)" style="width: 100%" />
+              </n-form-item>
+              <n-form-item label="Ports" class="span-2">
+                <n-input v-model:value="form.docker_ports" type="textarea" :rows="2" placeholder="8080:80 (host:container per baris)" style="width: 100%" />
+              </n-form-item>
+            </div>
+            <n-text depth="3" style="font-size: 12px">
+              Container dibuat dari image Docker di node terpilih (pull otomatis saat pembuatan). Jaringan memakai bridge default Docker dengan port publishing di atas.
+            </n-text>
+          </n-tab-pane>
+        </n-tabs>
       </n-form>
-      <n-text v-if="form.runtime === 'lxc'" depth="3" style="font-size: 12px">
-        Pembuatan mengunduh image template distro dari images.linuxcontainers.org lalu mengaturnya sebagai task.
-        Unprivileged adalah mode default yang aman (ADR-0001).
-      </n-text>
-      <n-text v-else depth="3" style="font-size: 12px">
-        Container dibuat dari image Docker di node terpilih (pull otomatis saat pembuatan). Jaringan memakai bridge default Docker dengan port publishing di atas.
-      </n-text>
-    </n-card>
+      <template #footer>
+        <n-space justify="end">
+          <n-button :disabled="creating" @click="showCreateModal = false">Batal</n-button>
+          <n-button
+            type="primary"
+            :loading="creating"
+            :disabled="!form.name.trim() || (form.runtime === 'docker' && !form.docker_image.trim())"
+            @click="createContainer"
+          >
+            Buat Container
+          </n-button>
+        </n-space>
+      </template>
+    </n-modal>
 
     <n-card title="Containers" style="margin-bottom: 16px">
       <n-data-table
@@ -472,3 +586,32 @@ onMounted(() => void loadAll())
     </n-card>
   </AppLayout>
 </template>
+
+<style scoped>
+.page-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+.toolbar-note {
+  font-size: 12.5px;
+  color: var(--color-muted-foreground);
+}
+
+/* Grid kolom form di dalam modal Buat Container */
+.ct-form-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px 16px;
+  padding-top: 6px;
+}
+.ct-form-grid .span-2 { grid-column: span 2; }
+.ct-form-grid :deep(.n-form-item) { margin-bottom: 0; }
+@media (max-width: 560px) {
+  .ct-form-grid { grid-template-columns: 1fr; }
+  .ct-form-grid .span-2 { grid-column: span 1; }
+}
+</style>
