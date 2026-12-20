@@ -341,6 +341,14 @@ async function createContainer() {
     form.bridge = ''
   } catch (e) {
     error.value = e instanceof Error ? e.message : 'Gagal membuat container'
+    // Error API di atas modal (pola Buat VM) — n-alert halaman tersembunyi mask.
+    await Swal.fire({
+      ...swalDark,
+      icon: 'error',
+      title: 'Gagal membuat container',
+      text: error.value,
+      confirmButtonText: 'Coba lagi',
+    })
   } finally {
     creating.value = false
   }
