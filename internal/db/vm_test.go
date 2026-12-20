@@ -169,3 +169,47 @@ func TestVMCloudInitPasswordDNSRoundtrip(t *testing.T) {
 		t.Fatalf("field cloud-init lain berubah: %+v", got.CloudInit)
 	}
 }
+
+func TestListVMNICUsage(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "nic.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	ctx := context.Background()
+
+	st, err := store.CreateStorage(ctx, "local", "dir", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	mk := func(name string, nics []NewNIC) {
+		if _, err := store.CreateVM(ctx, NewVM{
+			Name: name, Cores: 1, MemoryMB: 512,
+			Disks: []NewDisk{{StorageID: st.ID, Bus: "virtio", SizeGB: 1, Format: "qcow2"}},
+			NICs:  nics,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mk("vm-a", []NewNIC{{Bridge: "vmbr0"}, {Bridge: "vmbr1"}})
+	mk("vm-b", []NewNIC{{Bridge: "vmbr0"}})
+	mk("vm-c", nil) // tanpa NIC → absen dari hasil
+
+	got, err := store.ListVMNICUsage(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []VMNICUsage{
+		{VMID: 100, Name: "vm-a", Bridge: "vmbr0"},
+		{VMID: 101, Name: "vm-b", Bridge: "vmbr0"},
+		{VMID: 100, Name: "vm-a", Bridge: "vmbr1"},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("jumlah baris %d, harap %d: %+v", len(got), len(want), got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("baris %d: %+v, harap %+v", i, got[i], want[i])
+		}
+	}
+}

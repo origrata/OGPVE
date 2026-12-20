@@ -46,3 +46,24 @@ func (c *Client) FetchNodeInfo(ctx context.Context) (nodeinfo.Info, error) {
 	}
 	return info, nil
 }
+
+// FetchNetworks mengambil snapshot jaringan host read-only dari GET /v1/networks agent.
+func (c *Client) FetchNetworks(ctx context.Context) (nodeinfo.NetworksInfo, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+"/v1/networks", nil)
+	if err != nil {
+		return nodeinfo.NetworksInfo{}, err
+	}
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return nodeinfo.NetworksInfo{}, fmt.Errorf("hubungi agent %s: %w", c.BaseURL, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nodeinfo.NetworksInfo{}, fmt.Errorf("agent membalas %s", resp.Status)
+	}
+	var info nodeinfo.NetworksInfo
+	if err := json.NewDecoder(resp.Body).Decode(&info); err != nil {
+		return nodeinfo.NetworksInfo{}, fmt.Errorf("decode networks %s: %w", c.BaseURL, err)
+	}
+	return info, nil
+}

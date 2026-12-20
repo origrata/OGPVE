@@ -62,6 +62,9 @@ func main() {
 	mux.HandleFunc("GET /v1/node/info", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, nodeinfo.Collect(opts))
 	})
+	mux.HandleFunc("GET /v1/networks", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, nodeinfo.CollectNetworks())
+	})
 	mux.HandleFunc("GET /v1/vms/{vmid}/console", consoleHandler)
 	mux.HandleFunc("GET /v1/containers/{ctid}/console", func(w http.ResponseWriter, r *http.Request) {
 		containerConsoleHandler(store, w, r)

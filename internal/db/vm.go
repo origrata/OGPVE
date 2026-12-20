@@ -259,6 +259,31 @@ func (s *Store) GetVM(ctx context.Context, vmid int) (VMDetail, error) {
 	return s.vmDetail(ctx, vm)
 }
 
+// VMNICUsage satu baris pemakaian VM↔bridge (join untuk halaman Networks read-only).
+type VMNICUsage struct {
+	VMID   int64  `json:"vmid"`
+	Name   string `json:"name"`
+	Bridge string `json:"bridge"`
+}
+
+// ListVMNICUsage semua NIC VM → bridge (urut bridge, vmid). VM tanpa NIC tidak ikut.
+func (s *Store) ListVMNICUsage(ctx context.Context) ([]VMNICUsage, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT v.vmid, v.name, n.bridge FROM vms v JOIN vm_nics n ON n.vm_id = v.id ORDER BY n.bridge, v.vmid`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []VMNICUsage
+	for rows.Next() {
+		var u VMNICUsage
+		if err := rows.Scan(&u.VMID, &u.Name, &u.Bridge); err != nil {
+			return nil, err
+		}
+		out = append(out, u)
+	}
+	return out, rows.Err()
+}
+
 func (s *Store) vmDetail(ctx context.Context, vm VM) (VMDetail, error) {
 	detail := VMDetail{VM: vm, Disks: []VMDisk{}, NICs: []VMNIC{}}
 

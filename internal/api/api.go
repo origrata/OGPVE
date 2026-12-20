@@ -16,6 +16,7 @@ import (
 	"ogpve/internal/agent"
 	"ogpve/internal/authz"
 	"ogpve/internal/db"
+	"ogpve/internal/nodeinfo"
 )
 
 // Version aplikasi (diisi manual; rilis nanti dari ldflags).
@@ -88,6 +89,7 @@ func (s *Server) Handler() http.Handler {
 	// Node CRUD & manajemen node (Fase 3).
 	mux.HandleFunc("GET /api/v1/nodes", s.requirePrivilege(authz.PrivSysAudit, s.handleListNodes))
 	mux.HandleFunc("GET /api/v1/nodes/{hostname}", s.requirePrivilege(authz.PrivSysAudit, s.handleGetNode))
+	mux.HandleFunc("GET /api/v1/networks", s.requirePrivilege(authz.PrivSysAudit, s.handleNetworks))
 	mux.HandleFunc("POST /api/v1/nodes", s.requirePrivilege(authz.PrivUserModify, s.handleCreateNode))
 	mux.HandleFunc("PUT /api/v1/nodes/{hostname}", s.requirePrivilege(authz.PrivUserModify, s.handleUpdateNode))
 	mux.HandleFunc("DELETE /api/v1/nodes/{hostname}", s.requirePrivilege(authz.PrivUserModify, s.handleDeleteNode))
@@ -192,6 +194,41 @@ func (s *Server) handleReady(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"status": "ready", "component": "ogpve-api"})
+}
+
+// handleNetworks adalah kebenaran jaringan host READ-ONLY: proxy agent /v1/networks
+// + merge pemakaian bridge oleh VM dari DB (best-effort — spec networks-page: error DB
+// bukan 500, halaman tetap berguna dengan list VM kosong).
+func (s *Server) handleNetworks(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+
+	info, err := s.agent.FetchNetworks(ctx)
+	if err != nil {
+		s.logger.Warn("ambil networks agent gagal", "agent_url", s.agentURL, "error", err)
+		writeError(w, http.StatusBadGateway, "agent_unavailable", "agent node lokal tidak menjawab: "+err.Error())
+		return
+	}
+
+	var usage []db.VMNICUsage
+	if s.db != nil {
+		u, uErr := s.db.ListVMNICUsage(ctx)
+		if uErr != nil {
+			s.logger.Warn("merge VM-usage networks gagal", "error", uErr)
+		} else {
+			usage = u
+		}
+	}
+	byBridge := map[string][]nodeinfo.VMUsage{}
+	for _, u := range usage {
+		byBridge[u.Bridge] = append(byBridge[u.Bridge], nodeinfo.VMUsage{VMID: u.VMID, Name: u.Name})
+	}
+	for i := range info.Bridges {
+		if vms, ok := byBridge[info.Bridges[i].Name]; ok {
+			info.Bridges[i].VMs = vms
+		}
+	}
+	writeJSON(w, http.StatusOK, info)
 }
 
 // handleLocalNodeInfo mengambil info node dari agent lokal, mencatatnya ke DB (best-effort).
