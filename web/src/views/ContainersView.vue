@@ -59,6 +59,7 @@ const form = reactive({
   docker_env: '',
   docker_ports: '',
   docker_restart: 'no',
+  docker_volumes: '',
 })
 
 // Tema gelap SweetAlert2 selaras panel; container diangkat di atas modal Naive (pola Buat VM).
@@ -321,6 +322,7 @@ async function createContainer() {
             docker_env: form.docker_env.trim() || undefined,
             docker_ports: form.docker_ports.trim() || undefined,
             docker_restart: form.docker_restart,
+            docker_volumes: form.docker_volumes.trim() || undefined,
           })
         : await api.createContainer({
             ...base,
@@ -337,6 +339,7 @@ async function createContainer() {
     form.docker_command = ''
     form.docker_env = ''
     form.docker_ports = ''
+    form.docker_volumes = ''
     form.release = ''
     form.bridge = ''
   } catch (e) {
@@ -495,9 +498,12 @@ onMounted(() => void loadAll())
               <n-form-item label="Ports" class="span-2">
                 <n-input v-model:value="form.docker_ports" type="textarea" :rows="2" placeholder="8080:80 (host:container per baris)" style="width: 100%" />
               </n-form-item>
+              <n-form-item label="Volume (bind mount)" class="span-2">
+                <n-input v-model:value="form.docker_volumes" type="textarea" :rows="2" placeholder="/home/origrata/data:/data:ro (satu per baris; path host & container absolut)" style="width: 100%" />
+              </n-form-item>
             </div>
             <n-text depth="3" style="font-size: 12px">
-              Container dibuat dari image Docker di node terpilih (pull otomatis saat pembuatan). Jaringan memakai bridge default Docker dengan port publishing di atas.
+              Container dibuat dari image Docker di node terpilih (pull otomatis saat pembuatan). Jaringan memakai bridge default Docker dengan port publishing di atas. Rootfs container bersifat sementara (hilang saat destroy) — data persisten hanya lewat bind mount di kolom Volume.
             </n-text>
           </n-tab-pane>
         </n-tabs>
@@ -549,6 +555,7 @@ onMounted(() => void loadAll())
         <n-descriptions-item label="CPU / RAM">{{ selected.cores }} core · {{ selected.memory_mb || '∞' }} MB</n-descriptions-item>
         <n-descriptions-item label="Bridge">{{ selected.bridge || '-' }}</n-descriptions-item>
         <n-descriptions-item label="Storage">{{ selected.storage_id ?? '-' }}</n-descriptions-item>
+        <n-descriptions-item v-if="selected.runtime === 'docker'" label="Volume">{{ selected.docker_volumes || '-' }}</n-descriptions-item>
       </n-descriptions>
       <n-form v-if="cloneOpen" inline style="margin-top: 16px" @submit.prevent="cloneContainer">
         <n-form-item label="Nama clone"><n-input v-model:value="cloneForm.name" placeholder="ct-clone-1" /></n-form-item>

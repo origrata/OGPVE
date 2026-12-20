@@ -324,6 +324,7 @@ export const api = {
     docker_env?: string
     docker_ports?: string
     docker_restart?: string
+    docker_volumes?: string
   }) => request<Task>('/api/v1/containers', { method: 'POST', body: JSON.stringify(input) }),
   containerLogs: (ctid: number, tail = 200) =>
     request<{ logs: string }>(`/api/v1/containers/${ctid}/logs?tail=${tail}`),
@@ -409,6 +410,7 @@ export interface Container {
   docker_env?: string
   docker_ports?: string
   docker_restart?: string
+  docker_volumes?: string
   created_at: string
 }
 
