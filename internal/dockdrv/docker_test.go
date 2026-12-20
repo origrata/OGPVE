@@ -141,7 +141,7 @@ func TestCreateContainerBody(t *testing.T) {
 	id, err := testClient(srv).CreateContainer(context.Background(), "ogpve-200", "busybox:latest",
 		[]string{"sleep", "infinity"}, []string{"UJI=ok"},
 		[]PortBinding{{HostPort: 8080, ContainerPort: 80, Proto: "tcp"}},
-		512, 2_000_000_000, "unless-stopped")
+		512, 2_000_000_000, "unless-stopped", []string{"/h:/c:ro"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -170,6 +170,62 @@ func TestCreateContainerBody(t *testing.T) {
 	entry, _ := pb["80/tcp"].([]any)
 	if len(entry) != 1 || entry[0].(map[string]any)["HostPort"] != "8080" {
 		t.Fatalf("PortBindings salah: %v", hc["PortBindings"])
+	}
+	binds, _ := hc["Binds"].([]any)
+	if len(binds) != 1 || binds[0] != "/h:/c:ro" {
+		t.Fatalf("Binds = %v", hc["Binds"])
+	}
+	// Fase 2 regresi: tanpa binds/memory/cpu/ports/restart → HostConfig sama sekali
+	// TIDAK ADA di body (container existing tanpa volume tidak terpengaruh).
+	if _, err := testClient(srv).CreateContainer(context.Background(), "ogpve-201", "busybox:latest",
+		nil, nil, nil, 0, 0, "", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := fx.createBody["HostConfig"]; ok {
+		t.Fatalf("HostConfig tidak boleh ada saat semua kosong: %v", fx.createBody)
+	}
+}
+
+func TestParseVolumes(t *testing.T) {
+	cases := []struct {
+		in      string
+		want    []string
+		wantErr bool
+	}{
+		{in: "/a:/b", want: []string{"/a:/b"}},
+		{in: "/a:/b:ro", want: []string{"/a:/b:ro"}},
+		{in: "/a:/b:rw", want: []string{"/a:/b"}},
+		{in: "/a:/b:RO", want: []string{"/a:/b:ro"}},
+		{in: "/a:/b\n/c:/d:ro\n", want: []string{"/a:/b", "/c:/d:ro"}},
+		{in: "  \n /a:/b \n", want: []string{"/a:/b"}},
+		{in: "", want: nil},
+		{in: "a:/b", wantErr: true},
+		{in: "/a:b", wantErr: true},
+		{in: "/a:b:c:d", wantErr: true},
+		{in: "/a:/b:x", wantErr: true},
+		{in: "/a:/b:ro:extra", wantErr: true},
+	}
+	for _, c := range cases {
+		got, err := ParseVolumes(c.in)
+		if c.wantErr {
+			if err == nil {
+				t.Errorf("ParseVolumes(%q) = %v, harusnya error", c.in, got)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("ParseVolumes(%q) error tak terduga: %v", c.in, err)
+			continue
+		}
+		if len(got) != len(c.want) {
+			t.Errorf("ParseVolumes(%q) = %v, harap %v", c.in, got, c.want)
+			continue
+		}
+		for i := range got {
+			if got[i] != c.want[i] {
+				t.Errorf("ParseVolumes(%q)[%d] = %q, harap %q", c.in, i, got[i], c.want[i])
+			}
+		}
 	}
 }
 

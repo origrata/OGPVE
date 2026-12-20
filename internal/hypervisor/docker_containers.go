@@ -53,6 +53,10 @@ func parseDockerPorts(s string) ([]dockdrv.PortBinding, error) {
 	return dockdrv.ParsePorts(s)
 }
 
+func parseDockerVolumes(s string) ([]string, error) {
+	return dockdrv.ParseVolumes(s)
+}
+
 // dockerCreate menjalankan jalur create runtime docker: pull -> create ->
 // start. Kegagalan membersihkan container daemon dan baris DB (pola
 // kegagalan create LXC existing).
@@ -78,12 +82,16 @@ func (cm *ContainerManager) dockerCreate(tc *task.Context, c db.Container) error
 	if err != nil {
 		return fail(err)
 	}
+	binds, err := parseDockerVolumes(c.DockerVolumes)
+	if err != nil {
+		return fail(err)
+	}
 	var nanoCPUs int64
 	if c.Cores > 0 {
 		nanoCPUs = int64(c.Cores) * 1_000_000_000
 	}
 	tc.Progress(60)
-	id, err := client.CreateContainer(ctx, name, c.DockerImage, cmd, parseDockerEnv(c.DockerEnv), ports, int64(c.MemoryMB), nanoCPUs, c.DockerRestart)
+	id, err := client.CreateContainer(ctx, name, c.DockerImage, cmd, parseDockerEnv(c.DockerEnv), ports, int64(c.MemoryMB), nanoCPUs, c.DockerRestart, binds)
 	if err != nil {
 		return fail(fmt.Errorf("create container docker: %w", err))
 	}

@@ -30,6 +30,7 @@ type Container struct {
 	DockerEnv     string `json:"docker_env,omitempty"`     // baris KEY=VALUE
 	DockerPorts   string `json:"docker_ports,omitempty"`   // baris host:container[/proto]
 	DockerRestart string `json:"docker_restart,omitempty"`
+	DockerVolumes string `json:"docker_volumes,omitempty"` // baris host:container[:ro|rw]
 	UserID        *int64 `json:"user_id,omitempty"`
 	CreatedAt     string `json:"created_at"`
 	UpdatedAt     string `json:"updated_at"`
@@ -53,17 +54,18 @@ type NewContainer struct {
 	DockerEnv     string `json:"docker_env,omitempty"`
 	DockerPorts   string `json:"docker_ports,omitempty"`
 	DockerRestart string `json:"docker_restart,omitempty"`
+	DockerVolumes string `json:"docker_volumes,omitempty"`
 	UserID        *int64 `json:"-"`
 }
 
-const containerColumns = `id, ctid, name, node_id, status, distro, release, arch, storage_id, cores, memory_mb, bridge, unprivileged, user_id, created_at, updated_at, runtime, runtime_id, docker_image, docker_command, docker_env, docker_ports, docker_restart`
+const containerColumns = `id, ctid, name, node_id, status, distro, release, arch, storage_id, cores, memory_mb, bridge, unprivileged, user_id, created_at, updated_at, runtime, runtime_id, docker_image, docker_command, docker_env, docker_ports, docker_restart, docker_volumes`
 
 func scanContainer(row interface{ Scan(dest ...any) error }) (Container, error) {
 	var c Container
 	var unpriv int
 	err := row.Scan(&c.ID, &c.CTID, &c.Name, &c.NodeID, &c.Status, &c.Distro, &c.Release, &c.Arch,
 		&c.StorageID, &c.Cores, &c.MemoryMB, &c.Bridge, &unpriv, &c.UserID, &c.CreatedAt, &c.UpdatedAt,
-		&c.Runtime, &c.RuntimeID, &c.DockerImage, &c.DockerCommand, &c.DockerEnv, &c.DockerPorts, &c.DockerRestart)
+		&c.Runtime, &c.RuntimeID, &c.DockerImage, &c.DockerCommand, &c.DockerEnv, &c.DockerPorts, &c.DockerRestart, &c.DockerVolumes)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Container{}, ErrNotFound
 	}
@@ -98,10 +100,10 @@ func (s *Store) CreateContainer(ctx context.Context, in NewContainer) (Container
 		restart = "no"
 	}
 	res, err := s.DB.ExecContext(ctx, `
-		INSERT INTO containers(ctid, name, node_id, distro, release, arch, storage_id, cores, memory_mb, bridge, unprivileged, user_id, runtime, docker_image, docker_command, docker_env, docker_ports, docker_restart)
-		VALUES ((SELECT COALESCE(MAX(ctid), 199) + 1 FROM containers), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		INSERT INTO containers(ctid, name, node_id, distro, release, arch, storage_id, cores, memory_mb, bridge, unprivileged, user_id, runtime, docker_image, docker_command, docker_env, docker_ports, docker_restart, docker_volumes)
+		VALUES ((SELECT COALESCE(MAX(ctid), 199) + 1 FROM containers), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		in.Name, in.NodeID, distro, in.Release, arch, in.StorageID, cores, in.MemoryMB, in.Bridge, unpriv, in.UserID,
-		runtime, in.DockerImage, in.DockerCommand, in.DockerEnv, in.DockerPorts, restart)
+		runtime, in.DockerImage, in.DockerCommand, in.DockerEnv, in.DockerPorts, restart, in.DockerVolumes)
 	if err != nil {
 		return Container{}, err
 	}

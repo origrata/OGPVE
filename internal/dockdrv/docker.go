@@ -206,7 +206,7 @@ func splitImageRef(ref string) (string, string) {
 }
 
 // CreateContainer membuat container dan mengembalikan ID daemon-nya.
-func (c *Client) CreateContainer(ctx context.Context, name, image string, cmd, env []string, ports []PortBinding, memoryMB int64, nanoCPUs int64, restart string) (string, error) {
+func (c *Client) CreateContainer(ctx context.Context, name, image string, cmd, env []string, ports []PortBinding, memoryMB int64, nanoCPUs int64, restart string, binds []string) (string, error) {
 	body := map[string]any{"Image": image}
 	if len(cmd) > 0 {
 		body["Cmd"] = cmd
@@ -234,6 +234,9 @@ func (c *Client) CreateContainer(ctx context.Context, name, image string, cmd, e
 	}
 	if restart != "" && restart != "no" {
 		hc["RestartPolicy"] = map[string]any{"Name": restart}
+	}
+	if len(binds) > 0 {
+		hc["Binds"] = binds
 	}
 	if len(hc) > 0 {
 		body["HostConfig"] = hc
@@ -518,6 +521,40 @@ func ParsePorts(s string) ([]PortBinding, error) {
 			return nil, fmt.Errorf("port tidak valid: %s", line)
 		}
 		out = append(out, PortBinding{HostPort: hostPort, ContainerPort: contPort, Proto: proto})
+	}
+	return out, nil
+}
+
+// ParseVolumes mem-parsing baris-baris "host:container[:ro|rw]" menjadi bind spec
+// Docker (HostConfig.Binds). Path harus absolut; ':' di dalam path tidak didukung
+// (batasan sintaks Docker). Mode "rw" dinormalkan ke bentuk 2-bagian; baris kosong
+// di-skip; string kosong → nil tanpa error.
+func ParseVolumes(s string) ([]string, error) {
+	var out []string
+	for _, line := range strings.Split(s, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		parts := strings.Split(line, ":")
+		if len(parts) < 2 || len(parts) > 3 {
+			return nil, fmt.Errorf("format volume harus host:container[:ro] (':' tidak boleh di dalam path): %s", line)
+		}
+		host, cont := strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])
+		if !strings.HasPrefix(host, "/") || !strings.HasPrefix(cont, "/") {
+			return nil, fmt.Errorf("path host/container harus absolut: %s", line)
+		}
+		mode := ""
+		if len(parts) == 3 {
+			m := strings.ToLower(strings.TrimSpace(parts[2]))
+			if m != "ro" && m != "rw" {
+				return nil, fmt.Errorf("mode volume harus ro|rw: %s", line)
+			}
+			if m == "ro" {
+				mode = ":ro"
+			}
+		}
+		out = append(out, host+":"+cont+mode)
 	}
 	return out, nil
 }

@@ -418,6 +418,9 @@ func validateDockerCreate(in *db.NewContainer) error {
 	if _, err := dockdrv.ParsePorts(in.DockerPorts); err != nil {
 		return err
 	}
+	if _, err := dockdrv.ParseVolumes(in.DockerVolumes); err != nil {
+		return err
+	}
 	switch in.DockerRestart {
 	case "", "no", "always", "unless-stopped", "on-failure":
 	default:
