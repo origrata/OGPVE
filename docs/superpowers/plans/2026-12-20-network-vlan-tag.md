@@ -39,8 +39,8 @@
 - Test: `internal/hypervisor/netdev_vlan_test.go` (baru)
 
 **Interfaces:**
-- Consumes: `Manager.runCommand`/`CommandRunner` (netdev.go), `db.NIC.VLANTag *int`, `TapBinding{Tap, Bridge}` (firewall.go), kasus `"tap"` `buildRuntimeConfig` (manager.go).
-- Produces: `var sysClassNet string`; `func (m *Manager) ensureTapVlan(ctx context.Context, bridge, tap string, vid int) error`; `func (m *Manager) vlanUplinkWarning(ctx context.Context, bridge, tap string, vid int) string`; `func vlanWarnings(nics []db.NIC, netMode string) []string`; `TapBinding.VLANTag *int`. Task 2 tidak mengonsumsinya (UI independen, kontrak API sudah ada).
+- Consumes: `Manager.runCommand`/`CommandRunner` (netdev.go), `db.VMNIC.VLANTag *int`, `TapBinding{Tap, Bridge}` (firewall.go), kasus `"tap"` `buildRuntimeConfig` (manager.go).
+- Produces: `var sysClassNet string`; `func (m *Manager) ensureTapVlan(ctx context.Context, bridge, tap string, vid int) error`; `func (m *Manager) vlanUplinkWarning(ctx context.Context, bridge, tap string, vid int) string`; `func vlanWarnings(nics []db.VMNIC, netMode string) []string`; `TapBinding.VLANTag *int`. Task 2 tidak mengonsumsinya (UI independen, kontrak API sudah ada).
 
 - [ ] **Step 1: Tulis test yang GAGAL — `internal/hypervisor/netdev_vlan_test.go`**
 
@@ -50,16 +50,11 @@ Pola fake runner persis `firewall_test.go:46-49` (rekam `name+" "+strings.Join(a
 2. `TestEnsureTapVlanNotAwareFailsClosed` — filter `"0"` → err != nil; `err.Error()` memuat: `vlan_filtering`, `vmbr0`, `tapv100i0`, `10`, `ip link set vmbr0 type bridge vlan_filtering 1`; calls TIDAK memuat `add`.
 3. `TestEnsureTapVlanFilterMissingFailsClosed` — file `vlan_filtering` tidak ada → err != nil memuat `vlan_filtering` (sama actionable).
 4. `TestEnsureTapVlanDelErrorTolerated` — runner: `del` → error `"RTNETLINK answers: No such file"`; `add` → nil → hasil: err nil DAN `add` tetap terpanggil.
-5. `TestVlanUplinkWarningPresentWhenOnlyTap` — runner `bridge vlan show dev vmbr0` output (persis format iproute2):
-   ```
-   port    vlan pvid 1 untagged
-   tapv100i0
-           vlan pvid 10 untagged
-   ```
-   `vlanUplinkWarning(ctx,"vmbr0","tapv100i0",10)` → non-empty, memuat `trunk uplink` dan `10`.
-6. `TestVlanUplinkWarningAbsentWhenUplinkTagged` — output sama + baris `vlan vid 10` di bawah device `eno1` → return "".
-7. `TestVlanUplinkWarningSkipsOnErrorOrJunk` — runner error → ""; output `"junk"` → ""; keduanya tanpa panic.
-8. `TestVlanWarningsTapModeSilent` — `vlanWarnings([]db.NIC{{Bridge:"vmbr0", VLANTag: ptr(10)}}, "tap")` → kosong (ditegakkan di jalur ensure).
+5. `TestVlanUplinkWarningPresentWhenOnlyTap` — runner `bridge -j vlan show dev vmbr0` output JSON:
+   `{"vlan":{"tapv100i0":{"10":{"flags":["pvid","untagged"]}}}}` → `vlanUplinkWarning(ctx,"vmbr0","tapv100i0",10)` non-empty, memuat `trunk uplink` dan `10`.
+6. `TestVlanUplinkWarningAbsentWhenUplinkTagged` — `{"vlan":{"eno1":{"10":{}},"tapv100i0":{"10":{"flags":["pvid","untagged"]}}}}` → return "".
+7. `TestVlanUplinkWarningSkipsOnErrorOrJunk` — runner error → ""; output `"not json"` → ""; keduanya tanpa panic.
+8. `TestVlanWarningsTapModeSilent` — `vlanWarnings([]db.VMNIC{{Bridge:"vmbr0", VLANTag: ptr(10)}}, "tap")` → kosong (ditegakkan di jalur ensure).
 9. `TestVlanWarningsBridgeHelperWarns` — netMode `"bridge"`, tag 10 → 1 warning memuat `bridge-helper` dan `10`.
 10. `TestVlanWarningsUserModeKeepsExistingText` — netMode `"user"`, tag 10 → warning memuat `diabaikan pada mode user` (teks existing dipertahankan).
 11. `TestVlanWarningsNilZeroNoWarning` — tag nil dan tag 0 di semua netMode → kosong.
@@ -76,7 +71,7 @@ var sysClassNet = "/sys/class/net" // root sysfs — disuntik unit test
 `bridge %q belum VLAN-aware (vlan_filtering != 1) — vlan_tag %d pada tap %s tidak dapat ditegakkan; aktifkan: ip link set %s type bridge vlan_filtering 1 (persisten via netplan), atau kosongkan VLAN tag NIC`.
 Lalu `runCommand(ctx,"bridge","vlan","del","dev",tap,"vid",strconv.Itoa(vid))` — error DIABAIKAN (komentar: belum ada = OK); lalu `runCommand(ctx,"bridge","vlan","add","dev",tap,"vid",...,vid,"pvid","untagged")` — error → wrap `fmt.Errorf("vlan add %s vid %d: %w: %s", ...)`.
 
-`vlanUplinkWarning(ctx, bridge, tap, vid) string`: `runCommand(ctx,"bridge","vlan","show","dev",bridge)`; error → "". Parse: iterasi baris; baris yang diawali non-whitespace → device baru (field pertama); baris lanjut yang match regex `\b(vid|pvid)\s+<vid>\b` → kumpulkan device. Bila himpunan device == {tap} (atau kosong) → warning `vlan_tag %d: tidak ter-tag pada port bridge lain — trunk uplink belum dikonfigurasi; trafik VM di VLAN %d tidak akan keluar host sampai port uplink meng-tag VLAN %d`. Parse gagal/aneh → "" (never-fail; komentar eksplisit).
+`vlanUplinkWarning(ctx, bridge, tap, vid) string`: `runCommand(ctx,"bridge","-j","vlan","show","dev",bridge)` → JSON `{"vlan":{"<dev>":{"<vid>":{...}}}}` (encoding/json; `bridge -j` tersedia di iproute2 noble/resolute). Kumpulkan device yang punya key `vid` (key JSON = string). HANYA bila parse sukses DAN himpunan device == {tap} persis → warning: `vlan_tag %d: tidak ter-tag pada port bridge lain — trunk uplink belum dikonfigurasi; trafik VM di VLAN %d tidak akan keluar host sampai port uplink meng-tag VLAN %d`. Error/parse gagal/himpunan kosong → "" (skip diam-diam, never-fail; komentar eksplisit).
 
 - [ ] **Step 3: Implementasi `firewall.go` + `manager.go`**
 
@@ -94,7 +89,7 @@ if b.VLANTag != nil && *b.VLANTag != 0 {
     tc.Log("vlan_tag %d ditegakkan pada %s (pvid untagged)", *b.VLANTag, b.Tap)
 }
 ```
-Ekstrak loop warning lama (manager.go:307-309) menjadi `func vlanWarnings(nics []db.NIC, netMode string) []string` dengan semantik BARU: netMode `"tap"` → skip total; `"bridge"` + tag≠0 → `vlan_tag %d diabaikan pada mode bridge-helper (tap anonim — tanpa nama tap deterministik untuk filter VLAN)`; `"user"`/`"none"` + tag≠0 → teks existing dipertahankan persis; tag nil/0 → skip. Panggil di tempat loop lama: `warnings = append(warnings, vlanWarnings(detail.NICs, netMode)...)`.
+Ekstrak loop warning lama (manager.go:307-309) menjadi `func vlanWarnings(nics []db.VMNIC, netMode string) []string` dengan semantik BARU: netMode `"tap"` → skip total; `"bridge"` + tag≠0 → `vlan_tag %d diabaikan pada mode bridge-helper (tap anonim — tanpa nama tap deterministik untuk filter VLAN)`; `"user"`/`"none"` + tag≠0 → teks existing dipertahankan persis; tag nil/0 → skip. Panggil di tempat loop lama: `warnings = append(warnings, vlanWarnings(detail.NICs, netMode)...)`.
 
 - [ ] **Step 4: Verifikasi GREEN + suite penuh**
 
