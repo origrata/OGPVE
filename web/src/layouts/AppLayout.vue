@@ -70,6 +70,7 @@ const activeKey = computed(() => {
   if (route.path.startsWith('/tokens')) return '/tokens'
   if (route.path.startsWith('/notifications')) return '/notifications'
   if (route.path.startsWith('/nodes')) return '/nodes'
+  if (route.path.startsWith('/networks')) return '/networks'
   return '/'
 })
 
@@ -83,6 +84,7 @@ const pageTitle = computed(() => {
   if (route.path.startsWith('/tokens')) return 'API Token Saya'
   if (route.path.startsWith('/notifications')) return 'Notifikasi'
   if (route.path.startsWith('/nodes')) return 'Nodes'
+  if (route.path.startsWith('/networks')) return 'Network'
   return 'Dashboard'
 })
 

@@ -129,4 +129,14 @@ func TestCollectNetworksNeverCrashes(t *testing.T) {
 	if len(info.Bridges) != 1 || len(info.Bridges[0].Ports) != 0 {
 		t.Fatalf("vlan junk → bridge + ports kosong: %+v", info.Bridges)
 	}
+	// e) JSON valid tapi vlan null → bridge ada, ports kosong (pin jalur parsed.VLAN==nil).
+	root = withNetStubs(t, map[string]netStub{
+		"ip -j link show type bridge":   {out: `[{"ifname":"vmbr0"}]`},
+		"bridge -j vlan show dev vmbr0": {out: `{"vlan":null}`},
+	})
+	writeFiltering(t, root, "vmbr0", "1")
+	info = CollectNetworks()
+	if len(info.Bridges) != 1 || len(info.Bridges[0].Ports) != 0 {
+		t.Fatalf("vlan null → bridge + ports kosong: %+v", info.Bridges)
+	}
 }
