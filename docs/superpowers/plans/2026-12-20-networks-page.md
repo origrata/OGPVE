@@ -46,7 +46,7 @@
 - [ ] **Step 1: RED — tulis test yang gagal**
 
 `internal/nodeinfo/networks_test.go` (pola: suntik `runNetCmd` fake + `sysClassNet` tmp, seperti netdev_vlan_test.go):
-1. `TestCollectNetworksParsesBridgesVlans` — keputusan pin: **Ports = semua device di map `vlan` hasil `bridge -j vlan show` kecuali nama bridge itu sendiri** (bridge = switch, bukan port). Fixture: `ip -j link show type bridge` → `[{"ifname":"vmbr1"},{"ifname":"vmbr0"}]` (sengaja tak terurut); sysfs: vmbr0 `vlan_filtering`=1, vmbr1=0; `bridge -j vlan show` → `{"vlan":{"vmbr0":{"10":{"flags":["pvid","untagged"]}},"vmbr1":{},"tapv100i0":{"10":{"flags":["pvid","untagged"]}}}}`. Expect: Bridges terurut nama (vmbr0 dulu); vmbr0 `vlan_filtering=true` + ports=[{name:tapv100i0, vlans:[{vid:10, pvid:true, untagged:true}]}]; vmbr1 `vlan_filtering=false` + ports kosong (dev vmbr1 di map = bridge sendiri → excluded).
+1. `TestCollectNetworksParsesBridgesVlans` — keputusan pin: **Ports = semua device di map `vlan` hasil `bridge -j vlan show dev <name>` per bridge kecuali nama bridge itu sendiri** (bridge = switch, bukan port; per-bridge command WAJIB — map global datar tidak punya info parent). Fixture stub (key = `name + " " + join(args)`): `ip -j link show type bridge` → `[{"ifname":"vmbr1"},{"ifname":"vmbr0"}]` (sengaja tak terurut); `bridge -j vlan show dev vmbr0` → `{"vlan":{"vmbr0":{},"tapv100i0":{"10":{"flags":["pvid","untagged"]}}}}`; `bridge -j vlan show dev vmbr1` → `{"vlan":{"vmbr1":{}}}`; sysfs: vmbr0 `vlan_filtering`=1, vmbr1=0. Expect: Bridges terurut nama (vmbr0 dulu); vmbr0 `vlan_filtering=true` + ports=[{name:tapv100i0, vlans:[{vid:10, pvid:true, untagged:true}]}]; vmbr1 `vlan_filtering=false` + ports kosong.
 2. `TestCollectNetworksNotAware` — vlan_filtering `0` dan file absen (dua subtest) → `vlan_filtering=false`, tanpa error.
 3. `TestCollectNetworksNeverCrashes` — runNetCmd error di setiap panggilan / output `"junk"` / output JSON valid tapi `vlan` null → `Bridges` kosong (atau tanpa port), TIDAK panic.
 4. `TestListVMNICUsage` (di `internal/db/vm_test.go`, pola sqlite temp existing) — seed: VM A (vmid 101) NIC di vmbr0 + vmbr1, VM B (102) NIC di vmbr0, VM C (103) tanpa NIC → hasil: 3 baris (A-vmbr0, A-vmbr1, B-vmbr0), C absen; name/vmid cocok.
@@ -60,7 +60,7 @@ Expected: GAGAL compile (symbols belum ada) = RED Go.
 - `ip -j link show type bridge` → parse array `{ifname}`; error → return kosong (log-free, never-crash).
 - urut nama.
 - per bridge: baca `<sysClassNet>/<name>/bridge/vlan_filtering` TrimSpace=="1" (error/absen → false).
-- `bridge -j vlan show` sekali (bukan per bridge) → map dev→vid→flags; per bridge: ports = dev kecuali nama bridge; per vid (strconv.Atoi; skip non-numeric): pvid/untagged dari flags; urut ports by name, vlans by vid.
+- per bridge: `bridge -j vlan show dev <name>` → map dev→vid→flags (per-bridge command — asosiasi port→bridge benar; map global datar tidak punya info parent); ports = dev kecuali nama bridge; per vid (strconv.Atoi; skip non-numeric): pvid/untagged dari flags; urut ports by name, vlans by vid. Error/parse gagal per bridge → bridge tetap tampil, ports kosong.
 - Gagal parse `vlan` JSON → ports kosong semua (bridge tetap tampil).
 
 `internal/db/vm.go`: tipe `VMNICUsage` + `ListVMNICUsage(ctx)`: `SELECT v.vmid, v.name, n.bridge FROM vms v JOIN vm_nics n ON n.vm_id = v.id ORDER BY n.bridge, v.vmid` → slice.
