@@ -30,7 +30,7 @@ const navGroups: NavGroup[] = [
       { key: '/vms', label: 'Virtual Machines', icon: 'monitor', to: '/vms' },
       { key: '/containers', label: 'Containers', icon: 'box', to: '/containers' },
       { key: '/storages', label: 'Storage', icon: 'database', to: '/storages' },
-      { key: 'network', label: 'Network', icon: 'globe', disabled: true },
+      { key: '/networks', label: 'Network', icon: 'globe', to: '/networks' },
     ],
   },
   {

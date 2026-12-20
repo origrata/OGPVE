@@ -12,6 +12,7 @@ import AuditView from '../views/AuditView.vue'
 import TokensView from '../views/TokensView.vue'
 import NotificationsView from '../views/NotificationsView.vue'
 import NodesView from '../views/NodesView.vue'
+import NetworksView from '../views/NetworksView.vue'
 import { useAuthStore } from '../stores/auth'
 
 const router = createRouter({
@@ -30,6 +31,7 @@ const router = createRouter({
     { path: '/tokens', name: 'tokens', component: TokensView },
     { path: '/notifications', name: 'notifications', component: NotificationsView },
     { path: '/nodes', name: 'nodes', component: NodesView },
+    { path: '/networks', name: 'networks', component: NetworksView },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
 })

@@ -120,6 +120,7 @@ export const api = {
   cancelTask: (id: string) =>
     request<Task>(`/api/v1/tasks/${encodeURIComponent(id)}/cancel`, { method: 'POST' }),
   listNodes: () => request<{ nodes: Node[] }>('/api/v1/nodes'),
+  networks: () => request<NetworksResponse>('/api/v1/networks'),
   getNode: (hostname: string) => request<Node>(`/api/v1/nodes/${encodeURIComponent(hostname)}`),
   createNode: (input: { hostname: string; agent_url: string }) =>
     request<Node>('/api/v1/nodes', { method: 'POST', body: JSON.stringify(input) }),
@@ -620,6 +621,28 @@ export interface VMDisk {
   filename: string
   cache: string
   readonly: boolean
+}
+
+export interface VlanInfo {
+  vid: number
+  pvid: boolean
+  untagged: boolean
+}
+
+export interface PortInfo {
+  name: string
+  vlans: VlanInfo[]
+}
+
+export interface BridgeInfo {
+  name: string
+  vlan_filtering: boolean
+  ports: PortInfo[]
+  vms?: { vmid: number; name: string }[]
+}
+
+export interface NetworksResponse {
+  bridges: BridgeInfo[]
 }
 
 export interface VMNIC {
