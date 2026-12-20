@@ -216,6 +216,7 @@ const form = reactive({
   disk_format: 'qcow2',
   install_iso_id: null as number | null,
   bridge: 'vmbr0',
+  vlan_tag: null as number | null,
   packages: 'qemu-guest-agent',
   firewall_enabled: false,
   ci_user: '',
@@ -1078,12 +1079,13 @@ async function createVM() {
       bios: form.bios,
       boot_order: bootOrder,
       disks,
-      nics: [{ bridge: form.bridge || 'vmbr0' }],
+      nics: [{ bridge: form.bridge || 'vmbr0', ...(form.vlan_tag != null ? { vlan_tag: form.vlan_tag } : {}) }],
       cloudinit: buildCloudInit(),
       firewall_enabled: form.firewall_enabled,
     })
     showCreateModal.value = false
     form.name = ''
+    form.vlan_tag = null
     resetCloudInitForm()
     // ISO sudah dikonsumsi VM pertama: bersihkan supaya modal berikutnya
     // tidak menampilkan ISO terpilih dengan boot order "Disk saja".
@@ -1291,6 +1293,12 @@ onMounted(() => void loadAll())
               <n-form-item label="Bridge">
                 <n-input v-model:value="form.bridge" placeholder="vmbr0" />
               </n-form-item>
+              <n-form-item label="VLAN Tag">
+                <n-input-number v-model:value="form.vlan_tag" :min="1" :max="4094" placeholder="kosong = tanpa tag" style="width: 100%" />
+              </n-form-item>
+              <p class="vm-form-note span-2">
+                VLAN tag memerlukan bridge VLAN-aware (vlan_filtering=1); start VM gagal dengan pesan jelas bila bridge belum VLAN-aware.
+              </p>
               <n-form-item label="Firewall">
                 <n-switch v-model:value="form.firewall_enabled" />
               </n-form-item>
@@ -1454,7 +1462,7 @@ onMounted(() => void loadAll())
           </div>
           <span v-if="selected.disks.length === 0">-</span>
         </n-descriptions-item>
-        <n-descriptions-item label="NIC">{{ selected.nics.map((n) => `${n.bridge}`).join(', ') || '-' }}</n-descriptions-item>
+        <n-descriptions-item label="NIC">{{ selected.nics.map((n) => `${n.bridge}${n.vlan_tag ? ` · VLAN ${n.vlan_tag}` : ''}`).join(', ') || '-' }}</n-descriptions-item>
         <n-descriptions-item label="Jenis">{{ selected.vm.template ? 'Template (tidak bisa di-start; clone untuk menjalankannya)' : 'VM biasa' }}</n-descriptions-item>
         <n-descriptions-item label="IP guest">{{ guestIPs() }}</n-descriptions-item>
         <n-descriptions-item label="Hostname guest">

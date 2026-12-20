@@ -660,7 +660,7 @@ export interface VMCreateInput {
     readonly?: boolean
     source_file_id?: number
   }[]
-  nics: { bridge: string }[]
+  nics: { bridge: string; vlan_tag?: number | null }[]
   cloudinit?: {
     user: string
     password?: string
