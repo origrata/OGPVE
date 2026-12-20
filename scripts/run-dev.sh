@@ -90,6 +90,18 @@ preflight() {
   fi
 }
 
+# docker_group_warn: socket docker ada tetapi sesi peluncur TANPA grup docker →
+# agent (mewarisi grup sesi ini) tidak bisa mengakses daemon → docker_available
+# false. Keanggotaan grup berlaku di login BARU; terminal lama mempertahankan
+# set grup lama (jebakan pasca usermod).
+docker_group_warn() {
+  if [ -e /var/run/docker.sock ] && ! id -nG 2>/dev/null | tr ' ' '\n' | grep -qx docker; then
+    say "peringatan: /var/run/docker.sock ADA tetapi sesi ini TIDAK bergrup docker —"
+    say "  agent tidak akan bisa akses daemon (docker_available false)."
+    say "  solusi: sesi login baru (pasca usermod), atau: sg docker -c \"$(pwd)/scripts/$(basename "$0") restart\""
+  fi
+}
+
 cmd_start() {
   local build="${1:-0}"
   local ra api
@@ -103,6 +115,7 @@ cmd_start() {
   port_busy "$API_PORT"   && die "port $API_PORT dipakai proses lain: $(owner_of_port "$API_PORT")"
   [ "$build" = "1" ] && do_build
   preflight
+  docker_group_warn
   mkdir -p "$LOG_DIR"
   say "== start (detached, log ke $LOG_DIR) =="
   setsid nohup "./$AGENT_BIN" -listen "127.0.0.1:$AGENT_PORT" -db "$DB" \
