@@ -94,11 +94,16 @@ preflight() {
 # agent (mewarisi grup sesi ini) tidak bisa mengakses daemon → docker_available
 # false. Keanggotaan grup berlaku di login BARU; terminal lama mempertahankan
 # set grup lama (jebakan pasca usermod).
+# JANGAN sarankan 'sg docker': egid=130 mematikan setup idmap child LXC
+# unprivileged (terbukti 2026-12-20: sg docker → lxc-create gagal 'Error
+# setting up {g,u}id mappings'; sesi tanpa sg → idmap OK).
 docker_group_warn() {
   if [ -e /var/run/docker.sock ] && ! id -nG 2>/dev/null | tr ' ' '\n' | grep -qx docker; then
     say "peringatan: /var/run/docker.sock ADA tetapi sesi ini TIDAK bergrup docker —"
     say "  agent tidak akan bisa akses daemon (docker_available false)."
-    say "  solusi: sesi login baru (pasca usermod), atau: sg docker -c \"$(pwd)/scripts/$(basename "$0") restart\""
+    say "  solusi: buka sesi login BARU (SSH/terminal baru pasca usermod;"
+    say "  verifikasi: id -nG | grep docker), jalankan ulang skrip ini dari sana."
+    say "  JANGAN 'sg docker': egid docker mematikan idmap LXC unprivileged."
   fi
 }
 

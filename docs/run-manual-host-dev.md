@@ -160,8 +160,12 @@ make cve-check                 # tracker CVE resolute vs baseline (jaringan ke C
 - ⚠️ Perubahan grup (`usermod -aG docker`) hanya berlaku di **login baru** — terminal
   lama mempertahankan set grup lama. Me-restart OGPVE dari terminal lama setelah masuk
   grup docker membuat agent tanpa akses `/var/run/docker.sock` (`docker_available:
-  false`). Solusi: sesi login baru, atau `sg docker -c "./scripts/run-dev.sh restart"`;
-  `run-dev.sh start` kini memperingatkan situasi ini secara otomatis.
+  false`). Solusi: **sesi login baru** (SSH/terminal baru; verifikasi `id -nG | grep
+  docker`), lalu `./scripts/run-dev.sh restart` dari sana. `run-dev.sh start`
+  memperingatkan situasi ini otomatis. **JANGAN pakai `sg docker -c ... restart`**:
+  egid=130 mematikan setup idmap child LXC unprivileged — `lxc-create` gagal dengan
+  "Error setting up {g,u}id mappings" (terbukti 2026-12-20). `sg` hanya relevan untuk
+  docker dan mengorbankan LXC.
 - Port API/agent dev hanya listen di `127.0.0.1` — tidak terekspos ke LAN. Bila suatu hari
   perlu `-listen 0.0.0.0:...`, pikirkan auth/TLS dulu (di node produksi terobusan itu
   urusan installer/nginx, bukan mode dev).
