@@ -284,6 +284,15 @@ func (m *Manager) buildRuntimeConfig(ctx context.Context, tc *task.Context, deta
 				}
 				tapNames[i] = b.Tap
 				tc.Log("tap %s dipasang ke bridge %s", b.Tap, b.Bridge)
+				if b.VLANTag != nil && *b.VLANTag != 0 {
+					if err := m.ensureTapVlan(ctx, b.Bridge, b.Tap, *b.VLANTag); err != nil {
+						return qemu.Config{}, nil, err // fail-closed (keputusan owner)
+					}
+					if w := m.vlanUplinkWarning(ctx, b.Bridge, b.Tap, *b.VLANTag); w != "" {
+						warnings = append(warnings, w)
+					}
+					tc.Log("vlan_tag %d ditegakkan pada %s (pvid untagged)", *b.VLANTag, b.Tap)
+				}
 			}
 			if detail.VM.FirewallEnabled {
 				rules, err := m.Store.ListFirewallRules(ctx, detail.VM.VMID)
@@ -303,11 +312,7 @@ func (m *Manager) buildRuntimeConfig(ctx context.Context, tc *task.Context, deta
 			warnings = append(warnings, fmt.Sprintf("bridge %q/helper tidak tersedia di host — memakai jaringan user-mode (NAT SLiRP) untuk start ini; mode bridge butuh vmbr0 + qemu-bridge-helper (installer node)", detail.NICs[0].Bridge))
 		}
 	}
-	for _, n := range detail.NICs {
-		if n.VLANTag != nil && *n.VLANTag != 0 && netMode != "bridge" {
-			warnings = append(warnings, fmt.Sprintf("vlan_tag %d pada NIC %s diabaikan pada mode %s (v1 tanpa vlan filtering bridge)", *n.VLANTag, n.Bridge, netMode))
-		}
-	}
+	warnings = append(warnings, vlanWarnings(detail.NICs, netMode)...)
 
 	opts := vmplan.Options{
 		NetMode: netMode, TapNames: tapNames, RunDir: m.runDir(), VNCPort: VNCPortFor(detail.VM.VMID),
@@ -332,6 +337,28 @@ func (m *Manager) buildRuntimeConfig(ctx context.Context, tc *task.Context, deta
 		return qemu.Config{}, nil, err
 	}
 	return cfg, warnings, nil
+}
+
+// vlanWarnings returns honest warnings for VLAN tags that cannot be enforced in the
+// current network mode. Tap mode is silent (enforcement goes through ensureTapVlan in
+// buildRuntimeConfig); bridge-helper (anonymous tap — no deterministic name for filtering)
+// and user/none get warnings. Tag nil/0 = untagged → always silent.
+func vlanWarnings(nics []db.VMNIC, netMode string) []string {
+	var out []string
+	if netMode == "tap" {
+		return out
+	}
+	for _, n := range nics {
+		if n.VLANTag == nil || *n.VLANTag == 0 {
+			continue
+		}
+		if netMode == "bridge" {
+			out = append(out, fmt.Sprintf("vlan_tag %d diabaikan pada mode bridge-helper (tap anonim — tanpa nama tap deterministik untuk filter VLAN)", *n.VLANTag))
+			continue
+		}
+		out = append(out, fmt.Sprintf("vlan_tag %d pada NIC %s diabaikan pada mode %s (v1 tanpa vlan filtering bridge)", *n.VLANTag, n.Bridge, netMode))
+	}
+	return out
 }
 
 func (m *Manager) handleStart(tc *task.Context) error {

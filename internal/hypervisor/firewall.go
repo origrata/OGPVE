@@ -21,8 +21,9 @@ func firewallChainName(vmid int) string { return fmt.Sprintf("OGPF%d", vmid) }
 
 // TapBinding memasangkan nama tap dengan bridge tempatnya terpasang.
 type TapBinding struct {
-	Tap    string
-	Bridge string
+	Tap     string
+	Bridge  string
+	VLANTag *int
 }
 
 // BuildFirewallCommands menerjemahkan aturan DB menjadi perintah iptables
@@ -103,7 +104,7 @@ func (m *Manager) clearFirewall(ctx context.Context, vmid int) error {
 func tapBindingsDariDetail(detail db.VMDetail) []TapBinding {
 	bindings := make([]TapBinding, 0, len(detail.NICs))
 	for i, n := range detail.NICs {
-		bindings = append(bindings, TapBinding{Tap: TapNameFor(detail.VM.VMID, i), Bridge: n.Bridge})
+		bindings = append(bindings, TapBinding{Tap: TapNameFor(detail.VM.VMID, i), Bridge: n.Bridge, VLANTag: n.VLANTag})
 	}
 	return bindings
 }
