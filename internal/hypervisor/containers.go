@@ -65,6 +65,7 @@ type ctCreateParams struct {
 	DockerEnv     string `json:"docker_env,omitempty"`
 	DockerPorts   string `json:"docker_ports,omitempty"`
 	DockerRestart string `json:"docker_restart,omitempty"`
+	DockerVolumes string `json:"docker_volumes,omitempty"`
 }
 
 type ctParams struct {
@@ -98,6 +99,7 @@ func (cm *ContainerManager) handleCreate(tc *task.Context) error {
 		Bridge: p.Bridge, Unprivileged: p.Unprivileged, UserID: userID, NodeID: p.NodeID,
 		Runtime: p.Runtime, DockerImage: p.DockerImage, DockerCommand: p.DockerCommand,
 		DockerEnv: p.DockerEnv, DockerPorts: p.DockerPorts, DockerRestart: p.DockerRestart,
+		DockerVolumes: p.DockerVolumes,
 	})
 	if err != nil {
 		return fmt.Errorf("buat definisi container: %w", err)

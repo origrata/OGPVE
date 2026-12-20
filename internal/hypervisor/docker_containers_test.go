@@ -155,7 +155,8 @@ func TestDockerCreateLifecycleDestroy(t *testing.T) {
 		"name": "ct-docker", "runtime": "docker", "docker_image": "busybox:latest",
 		"docker_command": `["sleep","infinity"]`, "docker_env": "UJI=ok",
 		"docker_ports": "18080:80", "docker_restart": "no",
-		"cores": 1, "memory_mb": 512,
+		"docker_volumes": "/a:/b:ro",
+		"cores":          1, "memory_mb": 512,
 	})
 	if tk.Status != "success" {
 		t.Fatalf("create = %s err=%v", tk.Status, tk.Error)
@@ -167,6 +168,11 @@ func TestDockerCreateLifecycleDestroy(t *testing.T) {
 	c := cts[0]
 	if c.Runtime != "docker" || c.RuntimeID != "dock123" || c.Status != "running" {
 		t.Fatalf("hasil create salah: %+v", c)
+	}
+	// Regresi C1/I1: docker_volumes HARUS melewati batas task-params agent
+	// (ctCreateParams → db.NewContainer) — bukan hilang diam-diam.
+	if c.DockerVolumes != "/a:/b:ro" {
+		t.Fatalf("docker_volumes hilang di batas task-params: %q", c.DockerVolumes)
 	}
 	fx.mu.Lock()
 	calls := append([]string(nil), fx.calls...)
