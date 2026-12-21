@@ -136,6 +136,7 @@ func TestRenderUserDataUnchangedWithoutAutoinstall(t *testing.T) {
 		"  - name: debian\n" +
 		"    sudo: ALL=(ALL) NOPASSWD:ALL\n" +
 		"    shell: /bin/bash\n" +
+		"    no_user_group: true\n" +
 		"    password: 'rahasia'\n" +
 		"    expire: false\n" +
 		"    ssh_authorized_keys:\n" +
@@ -145,6 +146,18 @@ func TestRenderUserDataUnchangedWithoutAutoinstall(t *testing.T) {
 		"  - htop\n"
 	if got := RenderUserData(cfg); got != want {
 		t.Fatalf("user-data berubah tanpa autoinstall:\n--- dapat ---\n%s\n--- harap ---\n%s", got, want)
+	}
+}
+
+// TestRenderUserDataNoUserGroup mengunci fix: cloud-init secara default membuat
+// group bernama sama dengan user (UPG). Bila group itu sudah ada di image
+// (kasus nyata: "admin" group sudah ada di Ubuntu noble), useradd gagal
+// ("group admin exists") -> users_groups module FAIL -> user & SSH key tidak
+// dibuat. no_user_group: true mencegah cloud-init membuat group user.
+func TestRenderUserDataNoUserGroup(t *testing.T) {
+	ud := RenderUserData(Config{User: "admin", SSHKeys: "ssh-ed25519 AAAA kunci"})
+	if !strings.Contains(ud, "    no_user_group: true\n") {
+		t.Fatalf("user-data harus menyetel no_user_group: true:\n%s", ud)
 	}
 }
 

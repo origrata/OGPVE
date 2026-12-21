@@ -82,6 +82,11 @@ func RenderUserData(cfg Config) string {
 		fmt.Fprintf(&b, "  - name: %s\n", user)
 		fmt.Fprintf(&b, "    sudo: ALL=(ALL) NOPASSWD:ALL\n")
 		b.WriteString("    shell: /bin/bash\n")
+		// no_user_group: jangan buat group bernama sama dengan user (UPG). Bila
+		// group itu sudah ada di image guest (kasus nyata: group "admin" sudah
+		// ada di Ubuntu noble), useradd gagal -> users_groups FAIL -> user & SSH
+		// key tidak dibuat -> akses VM mustahil.
+		b.WriteString("    no_user_group: true\n")
 		if password != "" {
 			// Skalar quoted: sandi bebas mengandung ': ', '#', atau nilai
 			// yang terbaca sebagai int/bool YAML tanpa merusak user-data.
