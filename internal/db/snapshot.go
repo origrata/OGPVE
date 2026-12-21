@@ -144,7 +144,7 @@ func (s *Store) CloneVM(ctx context.Context, sourceVMID int, newName string, tar
 		}
 	}
 	for _, n := range src.NICs {
-		if err := insertNIC(ctx, tx, newID, NewNIC{Model: n.Model, Bridge: n.Bridge, VLANTag: n.VLANTag, MAC: n.MAC}); err != nil {
+		if err := insertNIC(ctx, tx, newID, NewNIC{Model: n.Model, Bridge: n.Bridge, VLANTag: n.VLANTag, MAC: n.MAC, HostFwd: n.HostFwd}); err != nil {
 			return VMDetail{}, err
 		}
 	}

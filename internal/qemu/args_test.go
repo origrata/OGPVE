@@ -184,6 +184,55 @@ func TestGenerateTapNetMode(t *testing.T) {
 	}
 }
 
+func TestGenerateUserNetHostFwd(t *testing.T) {
+	args, err := Generate(Config{
+		VMID: 108, Name: "fwd-vm", Cores: 1, MemoryMB: 512, NetMode: "user",
+		NICs: []NIC{{Model: "virtio-net-pci", HostFwd: "2222:22,8006:80"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	contains(t, args, "user,id=net0,hostfwd=tcp:127.0.0.1:2222-:22,hostfwd=tcp:127.0.0.1:8006-:80")
+}
+
+func TestGenerateUserNetNoHostFwd(t *testing.T) {
+	args, err := Generate(Config{
+		VMID: 109, Name: "nofwd-vm", Cores: 1, MemoryMB: 512, NetMode: "user",
+		NICs: []NIC{{Model: "virtio-net-pci"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	contains(t, args, "user,id=net0")
+	if countOccurrences(args, "hostfwd") != 0 {
+		t.Fatalf("tanpa HostFwd tidak boleh ada hostfwd: %v", args)
+	}
+}
+
+func TestGenerateBridgeIgnoresHostFwd(t *testing.T) {
+	args, err := Generate(Config{
+		VMID: 110, Name: "bridge-fwd", Cores: 1, MemoryMB: 512, NetMode: "bridge",
+		NICs: []NIC{{Model: "virtio-net-pci", Bridge: "vmbr0", HostFwd: "2222:22"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	contains(t, args, "bridge,id=net0,br=vmbr0")
+	if countOccurrences(args, "hostfwd") != 0 {
+		t.Fatalf("mode bridge tidak boleh menghasilkan hostfwd: %v", args)
+	}
+}
+
+func TestGenerateUserNetInvalidHostFwd(t *testing.T) {
+	_, err := Generate(Config{
+		VMID: 111, Name: "badfwd-vm", Cores: 1, MemoryMB: 512, NetMode: "user",
+		NICs: []NIC{{Model: "virtio-net-pci", HostFwd: "bukan-format"}},
+	})
+	if err == nil {
+		t.Fatal("hostfwd tidak valid harus error")
+	}
+}
+
 func TestBootOrderArg(t *testing.T) {
 	cases := map[string]string{
 		"":                "",

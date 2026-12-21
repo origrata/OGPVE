@@ -111,6 +111,11 @@ func validateVMConfig(in db.NewVM) string {
 		if n.VLANTag != nil && (*n.VLANTag < 0 || *n.VLANTag > 4094) {
 			return "vlan_tag harus 0..4094"
 		}
+		if n.HostFwd != "" {
+			if err := qemu.ValidateHostFwd(n.HostFwd); err != nil {
+				return "hostfwd tidak valid: " + err.Error()
+			}
+		}
 	}
 	return ""
 }
@@ -272,6 +277,18 @@ func (s *Server) handleUpdateVM(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleDeleteVM(w http.ResponseWriter, r *http.Request) {
 	vmid, ok := parseVMID(w, r)
 	if !ok {
+		return
+	}
+	// Guard: menghapus VM yang masih running/paused akan yatim-kan proses QEMU
+	// (masih memegang port & berkas disk setelah baris DB dihapus). Hentikan
+	// dulu VM-nya; ini juga selaras dengan Proxmox yang menolak destroy saat run.
+	existing, ok := s.vmOr404(w, r, vmid)
+	if !ok {
+		return
+	}
+	if existing.VM.Status == "running" || existing.VM.Status == "paused" {
+		writeError(w, http.StatusConflict, "vm_still_running",
+			"VM masih "+existing.VM.Status+"; hentikan dulu sebelum menghapus")
 		return
 	}
 	detail, err := s.db.DeleteVM(r.Context(), vmid)

@@ -50,6 +50,9 @@ type VMNIC struct {
 	Bridge  string `json:"bridge"`
 	VLANTag *int   `json:"vlan_tag,omitempty"`
 	MAC     string `json:"mac"`
+	// HostFwd forward TCP host->guest "hostport:guestport[,...]"; hanya berarti
+	// di mode jaringan user (SLiRP), bind ke 127.0.0.1 host.
+	HostFwd string `json:"hostfwd,omitempty"`
 }
 
 // VMCloudInit adalah konfigurasi cloud-init satu VM (baris opsional).
@@ -96,6 +99,9 @@ type NewNIC struct {
 	Bridge  string `json:"bridge,omitempty"`
 	VLANTag *int   `json:"vlan_tag,omitempty"`
 	MAC     string `json:"mac,omitempty"`
+	// HostFwd forward TCP host->guest "hostport:guestport[,...]"; hanya berarti
+	// di mode jaringan user (SLiRP), bind ke 127.0.0.1 host.
+	HostFwd string `json:"hostfwd,omitempty"`
 }
 
 // NewVM adalah input pembuatan VM (VMID dialokasikan DB: mulai 100).
@@ -238,8 +244,8 @@ func insertNIC(ctx context.Context, ex execer, vmInternalID int64, n NewNIC) err
 		bridge = "vmbr0"
 	}
 	_, err := ex.ExecContext(ctx,
-		`INSERT INTO vm_nics(vm_id, model, bridge, vlan_tag, mac) VALUES (?, ?, ?, ?, ?)`,
-		vmInternalID, model, bridge, n.VLANTag, n.MAC)
+		`INSERT INTO vm_nics(vm_id, model, bridge, vlan_tag, mac, hostfwd) VALUES (?, ?, ?, ?, ?, ?)`,
+		vmInternalID, model, bridge, n.VLANTag, n.MAC, n.HostFwd)
 	return err
 }
 
@@ -309,14 +315,14 @@ func (s *Store) vmDetail(ctx context.Context, vm VM) (VMDetail, error) {
 	rows.Close()
 
 	nrows, err := s.DB.QueryContext(ctx,
-		`SELECT id, vm_id, model, bridge, vlan_tag, mac FROM vm_nics WHERE vm_id = ? ORDER BY id`, vm.ID)
+		`SELECT id, vm_id, model, bridge, vlan_tag, mac, hostfwd FROM vm_nics WHERE vm_id = ? ORDER BY id`, vm.ID)
 	if err != nil {
 		return VMDetail{}, err
 	}
 	defer nrows.Close()
 	for nrows.Next() {
 		var n VMNIC
-		if err := nrows.Scan(&n.ID, &n.VMID, &n.Model, &n.Bridge, &n.VLANTag, &n.MAC); err != nil {
+		if err := nrows.Scan(&n.ID, &n.VMID, &n.Model, &n.Bridge, &n.VLANTag, &n.MAC, &n.HostFwd); err != nil {
 			return VMDetail{}, err
 		}
 		detail.NICs = append(detail.NICs, n)

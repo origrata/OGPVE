@@ -9,6 +9,7 @@ package qemu
 import (
 	"fmt"
 	"path"
+	"strconv"
 	"strings"
 )
 
@@ -31,6 +32,9 @@ type NIC struct {
 	VLANTag *int
 	MAC     string
 	IfName  string // nama tap deterministik untuk NetMode "tap" (cth. tapv100i0)
+	// HostFwd forward TCP host->guest "hostport:guestport[,...]"; hanya berarti
+	// di NetMode "user" (SLiRP). Selalu bind ke 127.0.0.1 host (localhost-only).
+	HostFwd string
 }
 
 // Config adalah input lengkap generator.
@@ -282,6 +286,41 @@ func diskArgs(d Disk) (drive []string, device []string, err error) {
 	}
 }
 
+// parseHostFwd mem-parsing field hostfwd NIC ("hostport:guestport[,...]") menjadi
+// daftar aturan QEMU "tcp:127.0.0.1:HP-:GP" (bind localhost saja demi keamanan).
+// Error bila ada entri berformat salah atau port di luar 1..65535.
+func parseHostFwd(s string) ([]string, error) {
+	var out []string
+	for _, part := range strings.Split(s, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		colon := strings.Index(part, ":")
+		if colon <= 0 {
+			return nil, fmt.Errorf("hostfwd tidak valid %q (format hostport:guestport)", part)
+		}
+		hp, err1 := strconv.Atoi(strings.TrimSpace(part[:colon]))
+		gp, err2 := strconv.Atoi(strings.TrimSpace(part[colon+1:]))
+		if err1 != nil || err2 != nil || hp < 1 || hp > 65535 || gp < 1 || gp > 65535 {
+			return nil, fmt.Errorf("hostfwd tidak valid %q (port harus 1..65535)", part)
+		}
+		out = append(out, fmt.Sprintf("tcp:127.0.0.1:%d-:%d", hp, gp))
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("hostfwd tidak valid %q (tidak ada entri)", s)
+	}
+	return out, nil
+}
+
+// ValidateHostFwd memeriksa apakah s adalah spesifikasi hostfwd NIC yang valid
+// ("hostport:guestport[,...]", port 1..65535). Dipakai lapisan API untuk
+// menolak input buruk di boundary (400), bukan belakangan saat start.
+func ValidateHostFwd(s string) error {
+	_, err := parseHostFwd(s)
+	return err
+}
+
 func nicArgs(index int, n NIC, netMode string) ([]string, error) {
 	model := n.Model
 	if model == "" {
@@ -309,6 +348,16 @@ func nicArgs(index int, n NIC, netMode string) ([]string, error) {
 	if netMode == "user" {
 		// User-mode (SLiRP): tanpa privilese host, guest ter-NAT di 10.0.2.x.
 		netdev = fmt.Sprintf("user,id=%s", netdevID)
+		// hostfwd: forward port host->guest (bind 127.0.0.1), hanya mode user.
+		if n.HostFwd != "" {
+			fwds, ferr := parseHostFwd(n.HostFwd)
+			if ferr != nil {
+				return nil, ferr
+			}
+			for _, f := range fwds {
+				netdev += ",hostfwd=" + f
+			}
+		}
 	}
 	if netMode == "tap" {
 		if err := checkSafe("ifname", n.IfName); err != nil {

@@ -61,7 +61,7 @@ func Build(detail db.VMDetail, storages map[int64]db.Storage, opts Options) (qem
 	for i, n := range detail.NICs {
 		cfg.NICs = append(cfg.NICs, qemu.NIC{
 			Model: n.Model, Bridge: n.Bridge, VLANTag: n.VLANTag, MAC: n.MAC,
-			IfName: opts.TapNames[i],
+			IfName: opts.TapNames[i], HostFwd: n.HostFwd,
 		})
 	}
 	return cfg, nil
