@@ -219,6 +219,8 @@ func fillWirelessNMInfo(ifaces []InterfaceInfo) {
 			if !ok {
 				if sraw, serr := runNetCmd("nmcli", "-t", "-f", "802-11-wireless.ssid", "connection", "show", parts[3]); serr == nil {
 					ssid = strings.TrimSpace(strings.SplitN(sraw, "\n", 2)[0])
+					// nmcli -t mencetak "802-11-wireless.ssid:<nilai>"; buang prefixnya.
+					ssid = strings.TrimPrefix(ssid, "802-11-wireless.ssid:")
 				}
 				ssidByConn[parts[3]] = ssid
 			}

@@ -103,7 +103,7 @@ func TestCollectNetworksInterfacesAndBackend(t *testing.T) {
 		]`},
 		"nmcli -t -f RUNNING general":                                {out: "running\n"},
 		"nmcli -t -f DEVICE,TYPE,STATE,CONNECTION device":            {out: "wlp1s0:wifi:connected:SHANUM_4G\nenp2s0f0:ethernet:unavailable:\n"},
-		"nmcli -t -f 802-11-wireless.ssid connection show SHANUM_4G": {out: "SHANUM_4G\n"},
+		"nmcli -t -f 802-11-wireless.ssid connection show SHANUM_4G": {out: "802-11-wireless.ssid:SHANUM_4G\n"},
 	})
 	writeFiltering(t, root, "vmbr0", "0")
 	oldNetplan := netplanDir
