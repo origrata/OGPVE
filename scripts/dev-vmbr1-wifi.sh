@@ -41,6 +41,18 @@ NETNS="ogtest"
 ROUTER="192.168.1.1"
 BACKUP_DIR=""
 
+# Deteksi profil Wi-Fi aktif + gateway default saat ini: SSID/gateway bisa
+# berganti antar lokasi (mis. SHANUM_4G di rumah, BICAM di kantor) —
+# jangan hardcode satu lokasi.
+detected_conn="$(nmcli -t -f GENERAL.CONNECTION device show "${IFACE}" 2>/dev/null | cut -d: -f2- | head -n 1)"
+if [[ -n "${detected_conn}" ]]; then
+  CONN="${detected_conn}"
+fi
+detected_gw="$(ip route show default 2>/dev/null | awk '{for (i = 1; i <= NF; i++) if ($i == "via") { print $(i + 1); exit }}')"
+if [[ -n "${detected_gw}" ]]; then
+  ROUTER="${detected_gw}"
+fi
+
 DRY_RUN=0
 CMD=""
 for arg in "$@"; do
@@ -63,12 +75,12 @@ Pakai: scripts/dev-vmbr1-wifi.sh [--dry-run] <preflight|backup|spike|test-tap|pe
 
   preflight   cek iw + info phy/wifi (tanpa mengubah apa pun)
   backup      simpan profil NM + snapshot ip ke ~/ogpve-wifi-backup-<timestamp>/
-  spike       backup, set 4addr on, buat vmbr1 (NM), SHANUM_4G jadi slave;
+  spike       backup, set 4addr on, buat vmbr1 (NM), profil Wi-Fi aktif jadi slave;
               otomatis rollback bila verifikasi gagal
   test-tap    tap uji di netns di belakang vmbr1 harus dapat DHCP dari router
   permanent   dispatcher 4addr + allow vmbr1 di qemu bridge.conf
               (wajib OGPVE_CONFIRM_PERMANENT=1 dan hasil test-tap PASS)
-  rollback    hapus vmbr1, SHANUM_4G kembali standalone di wlp1s0
+  rollback    hapus vmbr1, profil Wi-Fi aktif kembali standalone di wlp1s0
 
 --dry-run     cetak semua perintah tanpa mengeksekusi mutasi
 EOF
@@ -301,7 +313,8 @@ do_test_tap() {
     return 0
   fi
 
-  if [[ "${dhcp_rc}" -eq 0 && "${ping_rc}" -eq 0 ]] && printf '%s' "${lease}" | grep -Eq '192\.168\.1\.[0-9]+'; then
+  local gw_prefix="${ROUTER%.*}"
+  if [[ "${dhcp_rc}" -eq 0 && "${ping_rc}" -eq 0 ]] && printf '%s' "${lease}" | grep -Eq "$(printf '%s' "${gw_prefix}" | sed 's/\./\\./g')\.[0-9]+"; then
     write_result "PASS tap ${TAP} dapat lease dari router lewat ${BRIDGE}: ${lease}; ping ${ROUTER} OK (lanjut OGPVE_CONFIRM_PERMANENT=1 $0 permanent)"
     echo "TEST-TAP PASS — AP/driver mendukung 4addr. Permanenkan dengan:"
     echo "  sudo OGPVE_CONFIRM_PERMANENT=1 $0 permanent"
