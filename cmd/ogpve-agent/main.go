@@ -19,6 +19,7 @@ import (
 
 	"ogpve/internal/config"
 	"ogpve/internal/db"
+	"ogpve/internal/hostnet"
 	"ogpve/internal/hypervisor"
 	"ogpve/internal/lxcdrv"
 	"ogpve/internal/nodeinfo"
@@ -89,8 +90,11 @@ func main() {
 		Store: store, Logger: logger, RunDir: *runDir,
 		OVMFCode: *ovmfCode, OVMFVarsTemplate: *ovmfVars,
 	}
+	bridgeDrv := &hostnet.Driver{}
 	handlers := map[string]task.Handler{
 		"node.inventory.refresh": inventoryRefreshHandler(opts),
+		"network.bridge.create":  networkBridgeCreateHandler(bridgeDrv),
+		"network.bridge.delete":  networkBridgeDeleteHandler(bridgeDrv),
 	}
 	for typ, h := range manager.Handlers() {
 		handlers[typ] = h
@@ -191,6 +195,60 @@ func inventoryRefreshHandler(opts nodeinfo.Options) task.Handler {
 		tc.Log("inventaris selesai; terkumpul %s", info.CollectedAt)
 		tc.Progress(100)
 		return nil
+	}
+}
+
+// networkBridgeCreateHandler menjalankan pembuatan bridge NM dari task.
+// Logger hostnet dipetakan ke log task; error driver (termasuk rollback)
+// menjadi status error task dengan pesan apa adanya.
+func networkBridgeCreateHandler(drv *hostnet.Driver) task.Handler {
+	return func(tc *task.Context) error {
+		req, err := hostnet.ParseParamsCreate(tc.Task().ParamsJSON)
+		if err != nil {
+			return err
+		}
+		log := bridgeTaskLogger(tc)
+		tc.Progress(5)
+		tc.Log("mulai buat bridge %s dengan port %s (vlan-aware=%v)", req.Name, req.Port, req.VLANAware)
+		if err := drv.Create(tc.Ctx(), log, req); err != nil {
+			tc.LogLevel("error", "buat bridge %s gagal: %v", req.Name, err)
+			return err
+		}
+		tc.Progress(100)
+		tc.Log("bridge %s berhasil dibuat", req.Name)
+		return nil
+	}
+}
+
+func networkBridgeDeleteHandler(drv *hostnet.Driver) task.Handler {
+	return func(tc *task.Context) error {
+		req, err := hostnet.ParseParamsDelete(tc.Task().ParamsJSON)
+		if err != nil {
+			return err
+		}
+		log := bridgeTaskLogger(tc)
+		tc.Progress(5)
+		tc.Log("mulai hapus bridge %s", req.Name)
+		if err := drv.Delete(tc.Ctx(), log, req); err != nil {
+			tc.LogLevel("error", "hapus bridge %s gagal: %v", req.Name, err)
+			return err
+		}
+		tc.Progress(100)
+		tc.Log("bridge %s berhasil dihapus", req.Name)
+		return nil
+	}
+}
+
+func bridgeTaskLogger(tc *task.Context) hostnet.Logger {
+	return func(level, format string, args ...any) {
+		switch level {
+		case "warn":
+			tc.LogLevel("warn", format, args...)
+		case "error":
+			tc.LogLevel("error", format, args...)
+		default:
+			tc.Log(format, args...)
+		}
 	}
 }
 
