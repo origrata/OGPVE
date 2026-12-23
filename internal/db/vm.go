@@ -439,6 +439,17 @@ func (s *Store) DeleteVM(ctx context.Context, vmid int) (VMDetail, error) {
 	if err != nil {
 		return VMDetail{}, err
 	}
+	// vm_guest_info dan vm_metrics berkunci vmid langsung (tanpa FK ke
+	// vms), jadi cascade DELETE vms tidak menyentuhnya. Tanpa ini VMID
+	// hasil pakai ulang mewarisi IP/metrik basi milik VM lama.
+	for _, stmt := range []string{
+		`DELETE FROM vm_guest_info WHERE vmid = ?`,
+		`DELETE FROM vm_metrics WHERE vmid = ?`,
+	} {
+		if _, err := s.DB.ExecContext(ctx, stmt, vmid); err != nil {
+			return VMDetail{}, err
+		}
+	}
 	if _, err := s.DB.ExecContext(ctx, `DELETE FROM vms WHERE vmid = ?`, vmid); err != nil {
 		return VMDetail{}, err
 	}
