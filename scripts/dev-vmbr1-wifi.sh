@@ -37,6 +37,7 @@ PHY="phy0"
 CONN="SHANUM_4G"
 BRIDGE="vmbr1"
 TAP="ogtest0"
+HOSTEND="oghost0"
 NETNS="ogtest"
 ROUTER="192.168.1.1"
 BACKUP_DIR=""
@@ -265,8 +266,11 @@ do_spike() {
 }
 
 cleanup_testtap() {
-  # Hapus netns dulu (tap di dalamnya ikut hilang), baru tap di host.
+  # Veth (BUKAN tap): tap tanpa proses pembuka membuang frame sehingga
+  # DHCP tidak pernah mencapai bridge — veth meneruskan antar-kernel.
+  # Hapus netns dulu (ujung netns ikut hilang), baru ujung host.
   run ip netns delete "${NETNS}" 2>/dev/null
+  run ip link delete "${HOSTEND}" 2>/dev/null
   run ip link delete "${TAP}" 2>/dev/null
   return 0
 }
@@ -278,8 +282,9 @@ do_test_tap() {
   fi
 
   cleanup_testtap
-  run ip tuntap add dev "${TAP}" mode tap
-  run ip link set "${TAP}" master "${BRIDGE}"
+  run ip link add "${TAP}" type veth peer name "${HOSTEND}"
+  run ip link set "${HOSTEND}" master "${BRIDGE}"
+  run ip link set "${HOSTEND}" up
   run ip netns add "${NETNS}"
   run ip link set "${TAP}" netns "${NETNS}"
   run ip netns exec "${NETNS}" ip link set "${TAP}" up
@@ -293,18 +298,39 @@ do_test_tap() {
     cleanup_testtap
     die "tidak ada dhclient/udhcpc untuk uji — sudo apt install -y isc-dhcp-client"
   fi
-  # shellcheck disable=SC2086
-  run timeout 40 ip netns exec "${NETNS}" ${dhcp_cmd}
-  local dhcp_rc=$?
+  local dhcp_out=""
+  local dhcp_rc=0
+  if [[ "${DRY_RUN}" -eq 1 ]]; then
+    # shellcheck disable=SC2086
+    run timeout 40 ip netns exec "${NETNS}" ${dhcp_cmd}
+    dhcp_rc=$?
+  else
+    # shellcheck disable=SC2086
+    dhcp_out="$(timeout 40 ip netns exec "${NETNS}" ${dhcp_cmd} 2>&1)"
+    dhcp_rc=$?
+    printf '%s\n' "${dhcp_out}"
+  fi
+
+  # busybox udhcpc bisa tidak memasang alamat/route bila script down-nya
+  # absen: ambil IP lease dari output/addr lalu pasang manual agar ping
+  # ke gateway bermakna (bukti DHCP-nya tetap dari kliennya sendiri).
+  local lease_ip=""
+  local lease=""
+  if [[ "${DRY_RUN}" -eq 0 ]]; then
+    lease_ip="$(ip netns exec "${NETNS}" ip -4 -o addr show "${TAP}" 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -n 1)"
+    if [[ -z "${lease_ip}" ]] && printf '%s' "${dhcp_out}" | grep -Eq 'lease of ([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)'; then
+      lease_ip="$(printf '%s' "${dhcp_out}" | sed -n 's/.*lease of \([0-9.]*\) obtained.*/\1/p' | head -n 1)"
+    fi
+    if [[ -n "${lease_ip}" ]]; then
+      run ip netns exec "${NETNS}" ip addr replace "${lease_ip}/24" dev "${TAP}"
+      run ip netns exec "${NETNS}" ip route replace default via "${ROUTER}" dev "${TAP}"
+    fi
+    lease="${lease_ip}"
+  fi
 
   cap ip netns exec "${NETNS}" ip -br addr show "${TAP}"
   run ip netns exec "${NETNS}" ping -c 2 -W 3 "${ROUTER}"
   local ping_rc=$?
-
-  local lease=""
-  if [[ "${DRY_RUN}" -eq 0 ]]; then
-    lease="$(ip netns exec "${NETNS}" ip -4 -br addr show "${TAP}" 2>/dev/null || true)"
-  fi
 
   cleanup_testtap
 

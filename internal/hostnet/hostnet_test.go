@@ -23,14 +23,14 @@ func fakeKey(name string, args ...string) string { return name + " " + strings.J
 func (f *fakeRunner) Run(_ context.Context, name string, args ...string) (string, error) {
 	f.calls = append(f.calls, append([]string{name}, args...))
 	key := fakeKey(name, args...)
-	if f.out != nil {
-		if v, ok := f.out[key]; ok {
-			return v, nil
-		}
-	}
 	if f.fail != nil {
 		if err, ok := f.fail[key]; ok {
 			return "", err
+		}
+	}
+	if f.out != nil {
+		if v, ok := f.out[key]; ok {
+			return v, nil
 		}
 	}
 	switch {
@@ -254,6 +254,50 @@ func TestCreateUnsupportedBackend(t *testing.T) {
 		t.Fatalf("harus error backend: %v", err)
 	}
 	fake.assertNoMutation(t)
+}
+
+func TestTapDHCPTestUsesVethNotTap(t *testing.T) {
+	okOut := map[string]string{
+		"ip route show default":                                                     "default via 192.168.1.1 dev vmbr1 proto dhcp\n",
+		"ip link add ogtest0 type veth peer name oghost0":                           "ok\n",
+		"ip link set oghost0 master vmbr1":                                          "ok\n",
+		"ip link set oghost0 up":                                                    "ok\n",
+		"ip netns add ogtest":                                                       "ok\n",
+		"ip link set ogtest0 netns ogtest":                                          "ok\n",
+		"ip netns exec ogtest ip link set ogtest0 up":                               "ok\n",
+		"ip netns exec ogtest busybox udhcpc -i ogtest0 -n -q -t 10 -T 3":           "udhcpc: lease of 192.168.1.6 obtained from 192.168.1.1, lease time 86400\n",
+		"ip netns exec ogtest ip -4 -o addr show ogtest0":                           "2: ogtest0 inet 192.168.1.6/24 scope global ogtest0\n",
+		"ip netns exec ogtest ip addr replace 192.168.1.6/24 dev ogtest0":           "ok\n",
+		"ip netns exec ogtest ip route replace default via 192.168.1.1 dev ogtest0": "ok\n",
+		"ip netns exec ogtest ping -c 2 -W 3 192.168.1.1":                           "64 bytes from 192.168.1.1\n",
+	}
+	fake := &fakeRunner{out: okOut}
+	look := func(name string) (string, error) {
+		if name == "busybox" {
+			return "/usr/bin/busybox", nil
+		}
+		return "", fmt.Errorf("tidak ada")
+	}
+	if err := tapDHCPTest(context.Background(), fake.Run, "vmbr1", look); err != nil {
+		t.Fatalf("uji veth harus lolos: %v (calls=%v)", err, fake.joined())
+	}
+	if fake.find("type|veth") < 0 {
+		t.Fatalf("uji harus memakai veth: %v", fake.joined())
+	}
+	for _, j := range fake.joined() {
+		if strings.Contains(j, "tuntap") {
+			t.Fatalf("uji tidak boleh memakai tap (frame hilang tanpa pembuka): %s", j)
+		}
+	}
+
+	// DHCP gagal → error, dan tetap dibersihkan.
+	fake2 := &fakeRunner{
+		out:  okOut,
+		fail: map[string]error{"ip netns exec ogtest busybox udhcpc -i ogtest0 -n -q -t 10 -T 3": fmt.Errorf("exit 1")},
+	}
+	if err := tapDHCPTest(context.Background(), fake2.Run, "vmbr1", look); err == nil {
+		t.Fatal("DHCP gagal harus menghasilkan error uji")
+	}
 }
 
 func TestDeleteWiFiBridge(t *testing.T) {
