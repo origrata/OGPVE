@@ -244,10 +244,22 @@ PACKAGES=(
   lvm2 thin-provisioning-tools nfs-common open-iscsi
   ca-certificates curl wget tar gzip xz-utils zstd
   apparmor-utils openssl ubuntu-advantage-tools
+  # iw: mode 4-address (WDS) untuk bridge Wi-Fi dari UI (internal/hostnet).
+  # iputils-ping: ping gateway pada uji veth-netns (TapDHCPTest).
+  iw iputils-ping
+  # network-manager + wpasupplicant: backend konfigurasi bridge dari UI
+  # (nmcli) — di node server netplan renderer networkd tidak diubah
+  # installer; NM terpasang agar interface Wi-Fi bisa dikelola NM.
+  # isc-dhcp-client: dhclient, klien DHCP pertama untuk uji veth
+  # TapDHCPTest (fallback busybox udhcpc bila dhclient absen).
+  network-manager wpasupplicant isc-dhcp-client
 )
 if [[ "${SKIP_APT}" -eq 0 ]]; then
   run apt-get update
   run env DEBIAN_FRONTEND=noninteractive apt-get install -y "${PACKAGES[@]}"
+  # Daemon NM harus jalan saat boot agar backend bridge UI tersedia;
+  # enable saja (tanpa --now: jangan ganggu koneksi yang sedang berjalan).
+  run systemctl enable NetworkManager.service || true
   if [[ "${WITH_DOCKER}" -eq 1 ]]; then
     run env DEBIAN_FRONTEND=noninteractive apt-get install -y docker.io
     run systemctl enable --now docker

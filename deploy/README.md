@@ -105,6 +105,14 @@ Copot pemasangan (data & storage **tidak** dihapus): `sudo ./deploy/install.sh -
 Mode bridge guest hanya aktif bila **bridge ada dan `qemu-bridge-helper` terpasang**;
 kalau tidak, agent memakai user-mode NAT untuk start itu dan mencatat peringatan di log task.
 
+Konfigurasi bridge dari UI panel (backend v1) memakai **NetworkManager** (`nmcli`, plus
+`iw` untuk mode 4-address Wi-Fi dan `dhclient`/`ping` untuk uji DHCP) — karena itu installer
+memasang `network-manager`, `wpasupplicant`, `iw`, `isc-dhcp-client`, dan `iputils-ping`
+(semua tersedia di arsip resolute/26.04; CI memverifikasi daftar ini dengan simulasi apt).
+Di node server netplan murni (renderer networkd) installer **tidak** mengubah renderer:
+interface yang dikelola netplan tetap, dan bridge UI bekerja untuk interface yang dikelola
+NM (umumnya Wi-Fi) sampai backend netplan tersedia.
+
 Membuat bridge dari NIC fisik mengubah topologi host: bila NIC tersebut memegang IP
 manajemen, IP harus dipindah ke definisi bridge di netplan oleh operator — installer
 tidak memindahkannya otomatis dan tidak akan lanjut tanpa konfirmasi
@@ -122,7 +130,8 @@ per-VM (iptables) tanpa berjalan sebagai root penuh.
 ```bash
 sudo apt update && sudo apt install -y qemu-system-x86 qemu-utils ovmf seabios \
   genisoimage cloud-image-utils cpu-checker lxc lxc-templates bridge-utils iproute2 iptables nftables socat \
-  lvm2 thin-provisioning-tools nfs-common open-iscsi apparmor-utils openssl ubuntu-advantage-tools
+  lvm2 thin-provisioning-tools nfs-common open-iscsi apparmor-utils openssl ubuntu-advantage-tools \
+  network-manager wpasupplicant iw isc-dhcp-client iputils-ping
 # Container unprivileged: alokasi subuid/subgid user ogpve + izin veth ke bridge
 echo 'ogpve:100000:65536' | sudo tee -a /etc/subuid /etc/subgid
 echo 'ogpve veth vmbr0 10' | sudo tee -a /etc/lxc/lxc-usernet
