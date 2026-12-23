@@ -21,6 +21,8 @@ import (
 // Tipe baru (backup, ...) ditambahkan di sini bersama handler agent-nya.
 var allowedTaskTypes = map[string]bool{
 	"node.inventory.refresh": true,
+	"network.bridge.create":  true,
+	"network.bridge.delete":  true,
 	"vm.start":               true,
 	"vm.stop":                true,
 	"vm.shutdown":            true,
@@ -121,6 +123,8 @@ type apiError struct {
 // (endpoint khusus per-VM/container sudah diproteksi di routing; ini untuk POST /tasks).
 func privilegeForTaskType(taskType string) authz.Privilege {
 	switch taskType {
+	case "network.bridge.create", "network.bridge.delete":
+		return authz.PrivNetworkModify
 	case "node.inventory.refresh":
 		return authz.PrivVMPowerMgmt
 	case "vm.clone":

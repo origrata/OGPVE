@@ -90,6 +90,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/nodes", s.requirePrivilege(authz.PrivSysAudit, s.handleListNodes))
 	mux.HandleFunc("GET /api/v1/nodes/{hostname}", s.requirePrivilege(authz.PrivSysAudit, s.handleGetNode))
 	mux.HandleFunc("GET /api/v1/networks", s.requirePrivilege(authz.PrivSysAudit, s.handleNetworks))
+	mux.HandleFunc("POST /api/v1/networks/bridges", s.requirePrivilege(authz.PrivNetworkModify, s.handleCreateNetworkBridge))
+	mux.HandleFunc("DELETE /api/v1/networks/bridges/{name}", s.requirePrivilege(authz.PrivNetworkModify, s.handleDeleteNetworkBridge))
 	mux.HandleFunc("POST /api/v1/nodes", s.requirePrivilege(authz.PrivUserModify, s.handleCreateNode))
 	mux.HandleFunc("PUT /api/v1/nodes/{hostname}", s.requirePrivilege(authz.PrivUserModify, s.handleUpdateNode))
 	mux.HandleFunc("DELETE /api/v1/nodes/{hostname}", s.requirePrivilege(authz.PrivUserModify, s.handleDeleteNode))

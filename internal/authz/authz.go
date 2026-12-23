@@ -38,6 +38,9 @@ const (
 
 	// Sistem
 	PrivUserModify Privilege = "User.Modify"
+	// PrivNetworkModify khusus administrator: operator sengaja tidak
+	// memilikinya (mengubah bridge host menyentuh interface manajemen).
+	PrivNetworkModify Privilege = "Network.Modify"
 )
 
 // Role adalah nama role bawaan yang disimpan pada kolom users.role.
@@ -52,7 +55,7 @@ var AllPrivileges = []Privilege{
 	PrivVMAudit, PrivDatastoreAudit, PrivSysAudit,
 	PrivVMAllocate, PrivVMClone, PrivVMConfigOptions, PrivVMConfigDisk, PrivVMConfigNetwork, PrivVMConfigDiskResize,
 	PrivVMPowerMgmt, PrivVMConsole, PrivVMDelete, PrivVMSnapshot, PrivVMSnapshotRollback, PrivVMBackup,
-	PrivDatastoreAllocate, PrivUserModify,
+	PrivDatastoreAllocate, PrivUserModify, PrivNetworkModify,
 }
 
 var auditPrivileges = []Privilege{PrivVMAudit, PrivDatastoreAudit, PrivSysAudit}
@@ -61,7 +64,7 @@ var operatorPrivileges = append(append([]Privilege{}, auditPrivileges...),
 	PrivVMAllocate, PrivVMClone, PrivVMConfigOptions, PrivVMConfigDisk, PrivVMConfigNetwork,
 	PrivVMPowerMgmt, PrivVMConsole, PrivVMSnapshot, PrivVMSnapshotRollback, PrivVMBackup,
 	PrivDatastoreAllocate,
-	// Operator sengaja TIDAK punya VM.Delete, User.Modify, dan VM.Config.Disk.Resize.
+	// Operator sengaja TIDAK punya VM.Delete, User.Modify, Network.Modify, dan VM.Config.Disk.Resize.
 )
 
 // Roles memetakan nama role -> privilege-nya. Administrator memakai wildcard "*".
