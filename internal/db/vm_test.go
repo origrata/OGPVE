@@ -213,3 +213,75 @@ func TestListVMNICUsage(t *testing.T) {
 		}
 	}
 }
+
+// VM dari image impor (source_file_id pada disk non-ISO) harus mendapat
+// cloud-init default berpaket qemu-guest-agent bila pemanggil tidak
+// mengirim cloud-init — tanpa itu guest-agent tidak pernah terpasang
+// dan info IP/hostname/OS guest selalu kosong (kasus nyata VM 103).
+func TestCreateVMImportedImageDefaultsGuestAgent(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "vm-agent.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	ctx := context.Background()
+	st, err := store.CreateStorage(ctx, "local", "dir", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	srcFile, err := store.AddStorageFile(ctx, StorageFile{StorageID: st.ID, Kind: "import", Filename: "cloud.img", SizeBytes: 123, SHA256: "uji"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srcID := srcFile.ID
+
+	// Tanpa cloud-init sama sekali → default terisi.
+	vm, err := store.CreateVM(ctx, NewVM{
+		Name: "vm-impor", Cores: 1, MemoryMB: 512,
+		Disks: []NewDisk{{StorageID: st.ID, Bus: "virtio", SizeGB: 4, Format: "qcow2", SourceFileID: srcID}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if vm.CloudInit == nil || vm.CloudInit.Packages != "qemu-guest-agent" || vm.CloudInit.IPConfig != "dhcp" {
+		t.Fatalf("cloud-init default image impor: %+v", vm.CloudInit)
+	}
+
+	// Cloud-init eksplisit tanpa paket itu → ditambahi, field lain utuh.
+	vm2, err := store.CreateVM(ctx, NewVM{
+		Name: "vm-impor-2", Cores: 1, MemoryMB: 512,
+		Disks:     []NewDisk{{StorageID: st.ID, Bus: "virtio", SizeGB: 4, Format: "qcow2", SourceFileID: srcID}},
+		CloudInit: &VMCloudInit{User: "ubuntu"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if vm2.CloudInit == nil || vm2.CloudInit.User != "ubuntu" || vm2.CloudInit.Packages != "qemu-guest-agent" {
+		t.Fatalf("cloud-init eksplisit harus ditambahi paket: %+v", vm2.CloudInit)
+	}
+
+	// Disk kosong baru (bukan impor) tanpa cloud-init → tetap tanpa baris
+	// cloud-init (alur install ISO tidak diganggu).
+	vm3, err := store.CreateVM(ctx, NewVM{
+		Name: "vm-baru", Cores: 1, MemoryMB: 512,
+		Disks: []NewDisk{{StorageID: st.ID, Bus: "virtio", SizeGB: 4, Format: "qcow2"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if vm3.CloudInit != nil {
+		t.Fatalf("disk baru tanpa cloud-init harus tetap nil: %+v", vm3.CloudInit)
+	}
+
+	// ISO CD-ROM (bus ide, readonly) bukan image impor boot → tidak berubah.
+	vm4, err := store.CreateVM(ctx, NewVM{
+		Name: "vm-iso", Cores: 1, MemoryMB: 512,
+		Disks: []NewDisk{{StorageID: st.ID, Bus: "ide", SizeGB: 1, Format: "raw", Readonly: true, SourceFileID: srcID}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if vm4.CloudInit != nil {
+		t.Fatalf("CD-ROM ISO tidak boleh mendapat cloud-init default: %+v", vm4.CloudInit)
+	}
+}

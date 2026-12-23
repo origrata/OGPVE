@@ -627,7 +627,7 @@ async function loadMetrics() {
 }
 
 function guestIPs(): string {
-  if (!guestInfo.value?.available) return '-'
+  if (!guestInfo.value?.available) return '(guest-agent belum merespons — pasang qemu-guest-agent di guest)'
   const ips = guestInfo.value.interfaces.flatMap((i) => i.ips)
   return ips.length > 0 ? ips.join(', ') : '-'
 }
@@ -1468,7 +1468,7 @@ onMounted(() => void loadAll())
         <n-descriptions-item label="Hostname guest">
           {{ guestInfo?.available ? guestInfo.hostname || '-' : '(guest-agent belum merespons)' }}
         </n-descriptions-item>
-        <n-descriptions-item label="OS guest">{{ guestInfo?.available ? guestInfo.os_name || '-' : '-' }}</n-descriptions-item>
+        <n-descriptions-item label="OS guest">{{ guestInfo?.available ? guestInfo.os_name || '-' : '(guest-agent belum merespons)' }}</n-descriptions-item>
       </n-descriptions>
       <n-text strong style="display: block; margin-bottom: 6px">Pratinjau perintah QEMU (M4)</n-text>
       <pre class="qemu-cmd">{{ qemuCommand }}</pre>

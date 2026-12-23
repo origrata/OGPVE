@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"strings"
 )
 
 // VM adalah definisi satu mesin virtual (desired state; status aktual diverifikasi M5).
@@ -177,10 +178,16 @@ func (s *Store) CreateVM(ctx context.Context, in NewVM) (VMDetail, error) {
 	}
 
 	posByBus := map[string]int{}
+	importedImage := false
 	for _, d := range in.Disks {
 		bus := d.Bus
 		if bus == "" {
 			bus = "virtio"
+		}
+		if d.SourceFileID > 0 && bus != "ide" {
+			// Disk dari image impor/cloud (BUKAN CD-ROM ISO): guest-nya
+			// cloud image yang hidup dari cloud-init.
+			importedImage = true
 		}
 		format := d.Format
 		if format == "" {
@@ -212,6 +219,20 @@ func (s *Store) CreateVM(ctx context.Context, in NewVM) (VMDetail, error) {
 			return VMDetail{}, err
 		}
 	}
+	// VM dari image impor membutuhkan qemu-guest-agent terpasang agar
+	// info IP/hostname/OS guest bisa dibaca panel; UI selalu mengirimnya
+	// lewat cloud-init, tetapi pemanggil API bisa lupa (kasus VM 103:
+	// tanpa cloud-init sama sekali, agent tidak pernah terpasang dan
+	// detail VM selalu kosong). Samakan perilakunya di lapisan DB:
+	// image impor tanpa cloud-init mendapat default DHCP+agent, dan
+	// cloud-init eksplisit tanpa paket itu ditambahi paketnya.
+	if importedImage {
+		if in.CloudInit == nil {
+			in.CloudInit = &VMCloudInit{IPConfig: "dhcp", Packages: "qemu-guest-agent"}
+		} else if !packagesContain(in.CloudInit.Packages, "qemu-guest-agent") {
+			in.CloudInit.Packages = appendPackage(in.CloudInit.Packages, "qemu-guest-agent")
+		}
+	}
 	if in.CloudInit != nil {
 		if _, err := tx.ExecContext(ctx,
 			`INSERT INTO vm_cloudinit(vm_id, user, password, sshkeys, ipconfig, nameserver, dns_domain, packages, autoinstall) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -228,6 +249,24 @@ func (s *Store) CreateVM(ctx context.Context, in NewVM) (VMDetail, error) {
 		return VMDetail{}, err
 	}
 	return s.vmDetail(ctx, vm)
+}
+
+func packagesContain(packages, pkg string) bool {
+	for _, f := range strings.FieldsFunc(packages, func(r rune) bool {
+		return r == '\n' || r == '\r' || r == ',' || r == ' ' || r == '\t'
+	}) {
+		if f == pkg {
+			return true
+		}
+	}
+	return false
+}
+
+func appendPackage(packages, pkg string) string {
+	if strings.TrimSpace(packages) == "" {
+		return pkg
+	}
+	return strings.TrimRight(packages, " \t\r\n") + "\n" + pkg
 }
 
 type execer interface {
