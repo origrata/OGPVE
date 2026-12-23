@@ -121,6 +121,10 @@ export const api = {
     request<Task>(`/api/v1/tasks/${encodeURIComponent(id)}/cancel`, { method: 'POST' }),
   listNodes: () => request<{ nodes: Node[] }>('/api/v1/nodes'),
   networks: () => request<NetworksResponse>('/api/v1/networks'),
+  createNetworkBridge: (input: { name: string; port: string; vlan_aware: boolean }) =>
+    request<Task>('/api/v1/networks/bridges', { method: 'POST', body: JSON.stringify(input) }),
+  deleteNetworkBridge: (name: string) =>
+    request<Task>(`/api/v1/networks/bridges/${encodeURIComponent(name)}`, { method: 'DELETE' }),
   getNode: (hostname: string) => request<Node>(`/api/v1/nodes/${encodeURIComponent(hostname)}`),
   createNode: (input: { hostname: string; agent_url: string }) =>
     request<Node>('/api/v1/nodes', { method: 'POST', body: JSON.stringify(input) }),
@@ -643,8 +647,21 @@ export interface BridgeInfo {
   vms?: { vmid: number; name: string }[]
 }
 
+export interface InterfaceInfo {
+  name: string
+  type: 'ethernet' | 'wireless' | 'bridge' | 'other' | string
+  mac?: string
+  operstate?: string
+  ipv4?: string[]
+  ssid?: string
+  connection?: string
+  bridge_port_of?: string
+}
+
 export interface NetworksResponse {
   bridges: BridgeInfo[]
+  interfaces: InterfaceInfo[]
+  backend?: string
 }
 
 export interface VMNIC {
